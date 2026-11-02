@@ -562,6 +562,62 @@ def _grant_schema(conn, priv: str, role: str) -> None:
         )
 
 
+OWNER_OBJ_ROLE = "postoffice_obj"
+
+
+def _ensure_owner_obj_role(args, conn) -> bool:
+    """Create the NOLOGIN ``postoffice_obj`` owner role if it does not exist. Idempotent.
+
+    Same attributes as bed_obj and casino_obj: NOSUPERUSER, NOCREATEDB, NOCREATEROLE,
+    NOLOGIN, INHERIT.
+    """
+    from bbsengine6 import database, io
+
+    io.echo(f"{{var:labelcolor}}role {{var:valuecolor}}{OWNER_OBJ_ROLE}{{var:labelcolor}}: ", end="")
+    if database.rolexists(args, OWNER_OBJ_ROLE, conn=conn) is False:
+        io.echo("create ", end="")
+        if database.createrol(
+            args,
+            OWNER_OBJ_ROLE,
+            conn=conn,
+            superuser=False,
+            login=False,
+            inherit=True,
+            createdb=False,
+            createrole=False,
+        ) is False:
+            io.echo("fail", level="error")
+            return False
+    io.echo(" ok ", level="ok")
+    return True
+
+
+def _report_objects_status(args, conn) -> None:
+    """Report postoffice's object status from its shipped manifest. Read-only.
+
+    Informational: a partial or not-installed status is printed, not fatal. zoid6's
+    install is the step that refuses when postoffice is not installed.
+    """
+    import json
+    from importlib import resources
+
+    from bbsengine6 import io
+    from bbsengine6.backend import objects
+
+    try:
+        text = resources.files("postoffice").joinpath("sql/objects.json").read_text(encoding="utf-8")
+        manifest = objects.load_manifest(json.loads(text))
+        report = objects.check_objects(args, manifest, conn=conn)
+    except Exception as exc:  # noqa: BLE001 - reporting must never stop startup
+        io.echo(f"postoffice object status unavailable: {exc}", level="error")
+        return
+    total = len(manifest.objects)
+    level = "ok" if report.status == objects.STATUS_INSTALLED else "error"
+    io.echo(f"postoffice objects: {report.status} ({len(report.present)}/{total})", level=level)
+    for obj in report.missing:
+        io.echo(f"  missing: {obj.label()}", level="error")
+
+
 def startup_main(args, **kwargs) -> bool:
     from bbsengine6 import database, io
 
@@ -570,8 +626,8 @@ def startup_main(args, **kwargs) -> bool:
 
         # --- schema ---
         io.echo(f"{{var:labelcolor}}schema {{var:valuecolor}}postoffice{{var:labelcolor}}: ", end="")
-        # The install name is zoid6, so zoid6 owns the install's schemas, as
-        # engine, casino, and bank do. Create it authorized to zoid6.
+        # The schema stays with zoid6 (the install's schema owner, as for casino).
+        # zoid6 issues the schema grants below; postoffice_obj owns the objects only.
         if database.schemaexists(args, "postoffice", conn=conn) is False:
             try:
                 with conn.cursor() as cur:
@@ -580,6 +636,13 @@ def startup_main(args, **kwargs) -> bool:
                 io.echo(f"fail: {e}", level="error")
                 return False
         io.echo(" ok ", level="ok")
+
+        # --- owner role ---
+        # postoffice_obj owns postoffice's tables, views and sequences. zoid6's owner step
+        # transfers them to it; this step only makes sure the role exists first.
+        if _ensure_owner_obj_role(args, conn) is False:
+            io.echo("postoffice_obj owner role setup failed", level="error")
+            return False
 
         # --- schema privs ---
         # bed connects as the ``bed`` role, so it needs usage too.
@@ -623,6 +686,7 @@ def startup_main(args, **kwargs) -> bool:
             conn.rollback()
             return False
 
+        _report_objects_status(args, conn)
         io.echo("postoffice startup complete", level="ok")
         conn.commit()
         return True

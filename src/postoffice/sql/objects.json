@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "project": "postoffice",
+  "objects": [
+    {
+      "kind": "schema",
+      "name": "postoffice"
+    },
+    {
+      "kind": "table",
+      "name": "postoffice.__address"
+    },
+    {
+      "kind": "table",
+      "name": "postoffice.__mailbox"
+    },
+    {
+      "kind": "table",
+      "name": "postoffice.__mailbox_address"
+    },
+    {
+      "kind": "table",
+      "name": "postoffice.__mailbox_member"
+    },
+    {
+      "kind": "table",
+      "name": "postoffice.__message"
+    },
+    {
+      "kind": "table",
+      "name": "postoffice.mailbox_password"
+    },
+    {
+      "kind": "table",
+      "name": "postoffice.member_mailbox_password"
+    },
+    {
+      "kind": "table",
+      "name": "postoffice.message_routing"
+    },
+    {
+      "kind": "table",
+      "name": "postoffice.shared_mailbox"
+    },
+    {
+      "kind": "table",
+      "name": "postoffice.virtual"
+    },
+    {
+      "kind": "view",
+      "name": "postoffice.mailbox"
+    },
+    {
+      "kind": "view",
+      "name": "postoffice.mailbox_address"
+    },
+    {
+      "kind": "view",
+      "name": "postoffice.mailbox_member"
+    },
+    {
+      "kind": "sequence",
+      "name": "postoffice.__mailbox_address_id_seq"
+    },
+    {
+      "kind": "sequence",
+      "name": "postoffice.__mailbox_id_seq"
+    },
+    {
+      "kind": "sequence",
+      "name": "postoffice.__mailbox_member_id_seq"
+    },
+    {
+      "kind": "sequence",
+      "name": "postoffice.member_mailbox_password_id_seq"
+    },
+    {
+      "kind": "sequence",
+      "name": "postoffice.message_routing_id_seq"
+    },
+    {
+      "kind": "sequence",
+      "name": "postoffice.shared_mailbox_id_seq"
+    }
+  ]
+}
