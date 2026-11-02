@@ -284,3 +284,14 @@ restructure + import update lands:
     `deploytool postoffice.prod` (the new sudo-umbrella target).
     Same for the SELinux `restorecon` lines (they target the foreign
     venv, not the operator venv).
+
+## Split the owner role (object ownership)
+
+Follows the bed and casino split (see zoid6 `handbook/INSTALL.md` section 4b).
+
+- [ ] Create the `mistermcfeely_obj` NOLOGIN owner role in the install step (same attributes as `bed_obj` and `casino_obj`).
+- [ ] Ship `sql/objects.json` listing every table, view, sequence and function mistermcfeely creates.
+- [ ] Make the install report `installed`, `partial` or `not installed` from that manifest.
+- [ ] Remove any `ALTER ... OWNER TO zoid6` and the zoid6 owner-migration call from the install path.
+- [ ] Add the owner entries to zoid6's `sql/owners.json` and enable the package in `data/packages.json`.
+- [ ] Verify the install order: `mistermcfeely` after `bed`, before `zoid6 --install`.
