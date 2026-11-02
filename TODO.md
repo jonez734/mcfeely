@@ -287,11 +287,12 @@ restructure + import update lands:
 
 ## Split the owner role (object ownership)
 
+Project: `mistermcfeely`. Package (the importable name used everywhere below): `postoffice`.
 Follows the bed and casino split (see zoid6 `handbook/INSTALL.md` section 4b).
 
-- [ ] Create the `mistermcfeely_obj` NOLOGIN owner role in the install step (same attributes as `bed_obj` and `casino_obj`).
-- [ ] Ship `sql/objects.json` listing every table, view, sequence and function mistermcfeely creates.
+- [ ] Create the `postoffice_obj` NOLOGIN owner role in the install step (same attributes as `bed_obj` and `casino_obj`).
+- [ ] Ship `src/postoffice/sql/objects.json` (the package's `sql/` directory, so the path starts `postoffice/`) listing every table, view, sequence and function postoffice creates.
 - [ ] Make the install report `installed`, `partial` or `not installed` from that manifest.
 - [ ] Remove any `ALTER ... OWNER TO zoid6` and the zoid6 owner-migration call from the install path.
-- [ ] Add the owner entries to zoid6's `sql/owners.json` and enable the package in `data/packages.json`.
-- [ ] Verify the install order: `mistermcfeely` after `bed`, before `zoid6 --install`.
+- [ ] Add the owner entries to zoid6's `sql/owners.json` (`"package": "postoffice"`) and set `"enabled": true` for `postoffice` in `data/packages.json`.
+- [ ] Verify the install order: `postoffice` after `casino`, before `zoid6 --install`. zoid6's gate loads each manifest from the installed `postoffice` package, so the manifest must be package data in `pyproject.toml`.
