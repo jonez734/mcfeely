@@ -16,7 +16,7 @@ setup(
   url=f"https://repo.zoidtechnologies.com/{projectname}/",
   author="zoidtechnologies.com",
   author_email=f"{projectname}@projects.zoidtechnologies.com",
-  install_requires=["bbsengine6", "cryptography>=41.0.0"],
+  install_requires=["bbsengine6>=0.5.0.dev20261106", "cryptography>=41.0.0"],
   scripts=["bin/postoffice", "bin/mistermcfeely-password-tui"],
   license="GPLv2",
   provides=[projectname,],
