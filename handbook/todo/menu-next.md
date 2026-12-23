@@ -6,6 +6,7 @@
 - [x] Convert root and nested command menus in `cyrus_admin.py`, `projects.py`, `address.py`, `address_domain.py`, and `address_manager.py` to line mode.
 - [x] Replace direct `Listbox` domain/address/mailbox pickers with `read_menu(mode="listbox")`; return selected records through option actions and `Choice.result`.
 - [x] Replace the raw `getch()` message claim/unclaim prompt with explicit menu choices, including an explicit Back action.
+- [x] Wire typed `?`/`help` and `KEY_F1` to menu help; listboxes have no Help row and advertise `?`/F1 in a temporary bottombar fragment.
 - [x] Convert `PasswordManager`'s raw `1a`/`2b` menu to line mode, even though its `run()` method is not currently wired into the CLI.
 - [x] Keep scalar text entry and confirmation prompts as `inputstring`/`inputboolean`; keep passwords on masked `inputpassword` prompts.
 - [x] Update TUI tests for lowercase line-mode keys, listbox result/cancel behavior, sysop-specific choices, and password masking.
@@ -23,8 +24,8 @@
 
 ## Progress
 
-Focused TUI contract checks: 83 passed. The full non-integration suite passed in
-`/home/jam/.venv` with 519 passed, 10 skipped, and 49 deselected. A source scan
+Focused TUI contract checks: 85 passed; bbsengine6 listbox-menu tests: 8 passed. The full non-integration suite passed in
+`/home/jam/.venv` with 521 passed, 10 skipped, and 49 deselected. A source scan
 found no remaining legacy menu/input calls in Postoffice TUI or `__main__.py`.
 
 ```bash

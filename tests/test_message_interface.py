@@ -112,7 +112,50 @@ class TestMessageInterfaceNonAdmin(unittest.TestCase):
 
         self.assertEqual(read_menu.call_args.kwargs["mode"], "line")
         option_keys = [option.letter for option in read_menu.call_args.args[1]]
-        self.assertEqual(option_keys, ["c", "b"])
+        self.assertEqual(option_keys, ["r", "d", "c", "b"])
+
+    def test_reply_action_uses_typed_reply_request(self):
+        from bbsengine6.seam.results import success
+        from postoffice.requests import ReplyMessageRequest
+
+        domain = MagicMock()
+        domain.subscribe.return_value = 5
+        domain.read.return_value = []
+        domain.request.return_value = success(
+            {"reply": {"to": "sender@example.test"}}, message="Reply sent"
+        )
+        iface = MessageInterface(self.mock_args, domain=domain)
+        iface.current_mailbox = "INBOX"
+        with patch.object(iface, "_compose_reply", return_value="Hello back"):
+            iface._reply_message({"uid": 27})
+
+        request = domain.request.call_args.args[0]
+        self.assertIsInstance(request, ReplyMessageRequest)
+        self.assertEqual(request.mailbox_name, "INBOX")
+        self.assertEqual(request.uid, 27)
+        self.assertEqual(request.body, "Hello back")
+
+    def test_delete_action_confirms_and_removes_uid_from_current_list(self):
+        from bbsengine6.seam.results import success
+        from postoffice.requests import DeleteMessageRequest
+
+        domain = MagicMock()
+        domain.subscribe.return_value = 5
+        domain.read.return_value = []
+        domain.request.return_value = success(
+            {"deleted": True, "expunged": True}, message="Message deleted"
+        )
+        iface = MessageInterface(self.mock_args, domain=domain)
+        iface.current_mailbox = "INBOX"
+        iface.messages = [{"uid": 27}, {"uid": 28}]
+        with patch("postoffice.tui.message_interface.inputboolean", return_value=True):
+            iface._delete_message({"uid": 27})
+
+        request = domain.request.call_args.args[0]
+        self.assertIsInstance(request, DeleteMessageRequest)
+        self.assertEqual(request.mailbox_name, "INBOX")
+        self.assertEqual(request.uid, 27)
+        self.assertEqual([message["uid"] for message in iface.messages], [28])
 
     def test_no_current_user_returns_error(self):
         """Test run() returns 1 when current_user cannot be determined."""

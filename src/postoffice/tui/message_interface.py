@@ -3,15 +3,17 @@
 
 import unicodedata
 from typing import Any, List, Dict, Optional
-from bbsengine6.io import echo
+from bbsengine6.io import echo, inputboolean, inputstring
 from bbsengine6.menu_next import MenuOption
 from ..dates import format_datestamp
 from ..domain import PostofficeDomain
 from .menu import read_line_menu, read_listbox_items
 from ..requests import (
     ClaimMessageRequest,
+    DeleteMessageRequest,
     ListMailboxesRequest,
     ListMessagesRequest,
+    ReplyMessageRequest,
     ReadMessageRequest,
     UnclaimMessageRequest,
 )
@@ -111,9 +113,12 @@ class MessageInterface:
             return
 
         while True:
+            if not self.messages:
+                echo("No messages remain in this mailbox", level="info")
+                return
             echo("")
             echo(f"=== Messages: {self.current_mailbox} ===", level="info")
-            echo("Choose a message; n/p change pages; x exits.")
+            echo("Choose a message; n/p change pages; x goes back.")
             echo("")
             entries = []
             for msg in self.messages:
@@ -193,22 +198,102 @@ class MessageInterface:
                 echo("Message claim state updated.", literal=True)
 
     def _message_actions(self, msg: Dict[str, Any]) -> None:
-        """Handle actions available in the initial read-and-claim release."""
+        """Offer reply, delete, claim, and back actions for the current UID."""
         echo("Actions:", level="info")
-        echo("  claim/unclaim (c), back (b)")
+        echo("  reply (r), delete (d), claim/unclaim (c), back (b)")
         echo("")
         choice = read_line_menu(
             self.args,
             "Message action: ",
             (
+                MenuOption("r", "Reply", aliases=("reply",)),
+                MenuOption("d", "Delete", aliases=("delete",)),
                 MenuOption("c", "Claim/unclaim", aliases=("claim", "unclaim")),
                 MenuOption("b", "Back", aliases=("back", "q", "x")),
             ),
             default="b",
-            help="Type claim (c) or back (b)",
+            help="Reply (r), delete (d), claim/unclaim (c), or back (b)",
         )
-        if choice.key == "c":
+        if choice.key == "r":
+            self._reply_message(msg)
+        elif choice.key == "d":
+            self._delete_message(msg)
+        elif choice.key == "c":
             self._claim_message(msg)
+
+    def _compose_reply(self) -> Optional[str]:
+        """Read a bounded multiline reply; '.' sends and '/cancel' aborts."""
+        echo("Enter reply text one line at a time; a single '.' sends, /cancel aborts.")
+        lines: list[str] = []
+        total_bytes = 0
+        while True:
+            try:
+                line = inputstring("reply> ", args=self.args, max_len=998)
+            except (EOFError, KeyboardInterrupt):
+                echo("Reply cancelled", level="info")
+                return None
+            if line == "/cancel":
+                echo("Reply cancelled", level="info")
+                return None
+            if line == ".":
+                body = "\n".join(lines)
+                if not body.strip():
+                    echo("Reply body is empty", level="warn")
+                    return None
+                return body
+            if line == "..":
+                line = "."
+            next_size = total_bytes + len(line.encode("utf-8")) + 1
+            if next_size > 64 * 1024:
+                echo("Reply body is limited to 64 KiB", level="error")
+                return None
+            lines.append(line)
+            total_bytes = next_size
+
+    def _reply_message(self, msg: Dict[str, Any]) -> None:
+        body = self._compose_reply()
+        if body is None:
+            return
+        result = self.domain.request(
+            ReplyMessageRequest(
+                moniker=self.current_user,
+                mailbox_name=self.current_mailbox,
+                uid=int(msg["uid"]),
+                body=body,
+            )
+        )
+        self._display_domain_events()
+        if not result.ok:
+            echo(
+                _safe_email_text(result.message or result.code),
+                level="error",
+                literal=True,
+            )
+            return
+        echo(_safe_email_text(result.message), level="info", literal=True)
+
+    def _delete_message(self, msg: Dict[str, Any]) -> None:
+        uid = int(msg["uid"])
+        if not inputboolean(f"Delete message UID {uid}? [Y/N]: ", default="N"):
+            echo("Delete cancelled", level="info")
+            return
+        result = self.domain.request(
+            DeleteMessageRequest(
+                moniker=self.current_user,
+                mailbox_name=self.current_mailbox,
+                uid=uid,
+            )
+        )
+        self._display_domain_events()
+        if not result.ok:
+            echo(
+                _safe_email_text(result.message or result.code),
+                level="error",
+                literal=True,
+            )
+            return
+        self.messages = [item for item in self.messages if int(item["uid"]) != uid]
+        echo(_safe_email_text(result.message), level="info", literal=True)
 
     def _claim_message(self, msg: Dict[str, Any]) -> None:
         """Submit a typed claim/unclaim request to the Postoffice domain."""

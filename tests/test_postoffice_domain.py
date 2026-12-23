@@ -15,8 +15,10 @@ from bbsengine6.seam.results import ActionResult, refusal, success
 from postoffice.domain import PostofficeDomain
 from postoffice.requests import (
     ClaimMessageRequest,
+    DeleteMessageRequest,
     ListMailboxesRequest,
     ListMessagesRequest,
+    ReplyMessageRequest,
     ReadMessageRequest,
     UnclaimMessageRequest,
 )
@@ -109,6 +111,66 @@ def test_read_message_returns_bounded_plain_text_data():
     assert result.data["body"].strip() == "Hello from Cyrus"
     assert result.data["from"] == "alice@example.test"
     assert conn.select.call_args.kwargs["readonly"] is True
+
+
+def test_delete_message_uses_uid_scoped_helper():
+    domain, conn, _db = _domain()
+    with patch("postoffice.domain.imap_lib.select_mailbox", return_value=True) as select, patch(
+        "postoffice.domain.imap_lib.delete_message_by_uid", return_value=(True, True)
+    ) as delete:
+        result = domain.request(
+            DeleteMessageRequest(moniker="alice", mailbox_name="INBOX", uid=23)
+        )
+
+    assert result.ok
+    assert result.data == {
+        "mailbox": "INBOX",
+        "uid": 23,
+        "deleted": True,
+        "expunged": True,
+    }
+    select.assert_called_once_with(conn, "INBOX", readonly=False)
+    delete.assert_called_once_with(conn, 23)
+
+
+def test_reply_uses_member_email_and_injected_smtp_sender():
+    domain, conn, db = _domain()
+    db.cursor.return_value.__enter__.return_value.fetchone.return_value = (
+        "alice@example.test",
+    )
+    headers = {
+        "from_addr": "sender@example.test",
+        "reply_to": "reply@example.test",
+        "subject": "Fixture",
+        "message_id": "<fixture@example.test>",
+        "references": "",
+    }
+    receipt = {"to": "reply@example.test", "subject": "Re: Fixture"}
+    with patch("postoffice.domain.imap_lib.select_mailbox", return_value=True), patch(
+        "postoffice.domain.imap_lib.get_message_headers", return_value=headers
+    ), patch("postoffice.domain.smtp_client.smtp_settings_from_args") as settings, patch(
+        "postoffice.domain.smtp_client.send_reply", return_value=receipt
+    ) as send_reply:
+        settings.return_value.from_address = None
+        result = domain.request(
+            ReplyMessageRequest(
+                moniker="alice",
+                mailbox_name="INBOX",
+                uid=23,
+                body="A test reply",
+            )
+        )
+
+    assert result.ok
+    assert result.data["reply"] == receipt
+    send_reply.assert_called_once_with(
+        domain.args,
+        moniker="alice",
+        sender_address="alice@example.test",
+        headers=headers,
+        body="A test reply",
+    )
+    assert conn.logout.called
 
 
 def test_login_is_a_typed_seam_request():

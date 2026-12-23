@@ -51,3 +51,20 @@ class UnclaimMessageRequest(Request):
     moniker: Optional[str] = None
     mailbox_name: str = ""
     uid: int = 0
+
+
+@dataclass(frozen=True)
+class DeleteMessageRequest(Request):
+    scope: str = "mailbox"
+    moniker: Optional[str] = None
+    mailbox_name: str = ""
+    uid: int = 0
+
+
+@dataclass(frozen=True)
+class ReplyMessageRequest(Request):
+    scope: str = "mailbox"
+    moniker: Optional[str] = None
+    mailbox_name: str = ""
+    uid: int = 0
+    body: str = ""

@@ -482,6 +482,33 @@ def get_message_flags(imap: imaplib.IMAP4, uid: int) -> Set[str]:
         return set()
 
 
+def delete_message_by_uid(imap: imaplib.IMAP4, uid: int) -> tuple[bool, bool]:
+    """Mark one UID deleted and expunge only that UID when UIDPLUS is present.
+
+    Returns ``(marked, expunged)``. Without UIDPLUS, the message remains
+    marked ``\\Deleted`` so callers can hide it without risking a mailbox-wide
+    EXPUNGE of messages deleted by another client.
+    """
+    if isinstance(uid, bool) or int(uid) <= 0:
+        raise ValueError("a positive message UID is required")
+    uid_value = int(uid)
+    uid_text = str(uid_value)
+    _read_flags(imap, uid_value)  # Verify that this UID still exists.
+    status, data = imap.uid("STORE", uid_text, "+FLAGS.SILENT", r"(\Deleted)")
+    if status != "OK":
+        raise ConnectionError(
+            f"IMAP UID STORE \\Deleted failed for UID {uid_value}: {data!r}"
+        )
+
+    if "UIDPLUS" not in _imap_capabilities(imap):
+        return True, False
+    status, data = imap.uid("EXPUNGE", uid_text)
+    if status != "OK":
+        logger.warning("UID %s marked deleted but UID EXPUNGE failed: %r", uid_value, data)
+        return True, False
+    return True, True
+
+
 def get_message_headers(
     imap: imaplib.IMAP4,
     uid: int,
@@ -502,7 +529,7 @@ def get_message_headers(
         status, data = imap.uid(
             "FETCH",
             str(uid),
-            "(UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])",
+            "(UID BODY.PEEK[HEADER.FIELDS (FROM REPLY-TO TO SUBJECT DATE MESSAGE-ID REFERENCES)])",
         )
         if status != "OK" or not data:
             return {}
@@ -515,8 +542,11 @@ def get_message_headers(
         return {
             "message_id": msg.get("Message-ID", ""),
             "from_addr": msg.get("From", ""),
+            "reply_to": msg.get("Reply-To", ""),
+            "to": msg.get("To", ""),
             "subject": msg.get("Subject", ""),
             "date": msg.get("Date", ""),
+            "references": msg.get("References", ""),
         }
 
     except Exception as e:
@@ -756,6 +786,7 @@ __all__ = [
     "get_all_uids",
     "get_message_flags",
     "get_message_headers",
+    "delete_message_by_uid",
     "detect_new_messages",
     "detect_deleted_messages",
     "detect_flag_changes",

@@ -44,6 +44,10 @@
     },
     {
       "kind": "table",
+      "name": "postoffice.sasl_password"
+    },
+    {
+      "kind": "table",
       "name": "postoffice.virtual"
     },
     {

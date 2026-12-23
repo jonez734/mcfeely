@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -36,6 +37,80 @@ def get_postoffice_config(config: Optional[Dict[str, Any]] = None) -> Dict[str, 
         return config.get("postoffice", {})
 
     return load_explicit_config().get("postoffice", {})
+
+
+def get_postoffice_admin_moniker(
+    config: Optional[Dict[str, Any]] = None,
+    *,
+    required: bool = False,
+) -> Optional[str]:
+    """Return the Cyrus/Postoffice administrator moniker.
+
+    ``POSTOFFICE_ADMIN_MONIKER`` overrides ``postoffice.admin_moniker``.
+    This identity is for the Cyrus server ``admins:`` setting; it does not
+    grant the BBS sysop role or bypass Postoffice application authorization.
+    """
+    env_value = os.environ.get("POSTOFFICE_ADMIN_MONIKER")
+    section = get_postoffice_config(config)
+    value = env_value if env_value is not None else section.get("admin_moniker")
+
+    if value is None or value == "":
+        if required:
+            raise ValueError(
+                "Set postoffice.admin_moniker or POSTOFFICE_ADMIN_MONIKER"
+            )
+        return None
+    if not isinstance(value, str):
+        raise ValueError("postoffice.admin_moniker must be a string")
+    try:
+        return _validate_admin_moniker(value)
+    except ValueError:
+        if required:
+            raise
+        return None
+
+
+def _validate_admin_moniker(value: Any) -> str:
+    if not isinstance(value, str):
+        raise ValueError("postoffice.admin_moniker must be a string")
+    moniker = value.strip()
+    if not moniker:
+        raise ValueError("postoffice.admin_moniker must not be empty")
+    if any(char.isspace() or ord(char) < 32 or char in "#\"'" for char in moniker):
+        raise ValueError(
+            "postoffice.admin_moniker must be one Cyrus config token without whitespace or comment characters"
+        )
+    return moniker
+
+
+def render_cyrus_admins_config(
+    config_text: str,
+    config: Optional[Dict[str, Any]] = None,
+    *,
+    admin_moniker: Optional[str] = None,
+) -> str:
+    """Render the active Cyrus ``admins:`` directive from Postoffice config."""
+    moniker = (
+        get_postoffice_admin_moniker(config, required=True)
+        if admin_moniker is None
+        else _validate_admin_moniker(admin_moniker)
+    )
+    moniker = _validate_admin_moniker(moniker)
+
+    directive = re.compile(r"^[ \t]*admins[ \t]*:")
+    rendered = []
+    found = 0
+    for line in config_text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        ending = line[len(body) :]
+        match = directive.match(body)
+        if match and not body.lstrip().startswith("#"):
+            found += 1
+            body = f"{match.group(0)} {moniker}"
+        rendered.append(body + ending)
+    if found != 1:
+        raise ValueError(f"Expected exactly one active admins: directive; found {found}")
+    return "".join(rendered)
 
 
 def _parse_dsn(dsn: str) -> dict[str, str]:

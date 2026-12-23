@@ -654,6 +654,7 @@ def startup_main(args, **kwargs) -> bool:
         classes = (
             ("postoffice.__address", "mailbox.sql"),
             ("postoffice.shared_mailbox", "shared_mailbox.sql"),
+            ("postoffice.sasl_password", "sasl_password.sql"),
             ("postoffice.virtual", "virtual.sql"),
             ("postoffice.__message", "message.sql"),
             ("postoffice.message_routing", "message_routing.sql"),

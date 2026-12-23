@@ -12,15 +12,16 @@ SYSTEMD := $(DESTDIR)/usr/lib/systemd/system
 CYRUS_ETCDIR := $(ETCDIR)
 POSTOFFICE := $(ETCDIR)/postoffice
 PAM_ETCDIR := $(ETCDIR)/pam.d
+POSTOFFICE_CONFIG ?= $(POSTOFFICE)/postoffice.json
+
+ifneq ($(strip $(POSTOFFICE_ADMIN_MONIKER)),)
+export POSTOFFICE_ADMIN_MONIKER
+endif
 
 # Configuration files
-CONFIG_FILES := cyrus.conf imapd.conf imapd.annotations
-COPY_TO_ETC := cyrus.conf imapd.conf
+CONFIG_FILES := cyrus.conf imapd.conf imapd.annotations render_imapd_conf.py
+COPY_TO_ETC := cyrus.conf
 PAM_FILES := pam.d-imap pam.d-bbsengine6
-# SASL2_FILES: libsasl2 auxprop-sql config (Mode C) and the empty 0600
-# placeholder for the dovecot Postgres role password.
-SASL2_FILES := sasl2-sql.conf sasl2-sql.dbnpass.template
-# name (config keys, not the user-facing daemon binary name).
 SYSTEMD_FILES := cyrus-imapd.service
 
 .PHONY: all install uninstall check help
@@ -37,30 +38,35 @@ help:
 	@echo ""
 	@echo "Variables:"
 	@echo "  DESTDIR=/path      Set staging directory for packaging (default: /)"
+	@echo "  POSTOFFICE_CONFIG  Postoffice JSON with postoffice.admin_moniker"
+	@echo "  POSTOFFICE_ADMIN_MONIKER=jam  Test-only environment override"
 	@echo ""
 	@echo "Example:"
 	@echo "  make install DESTDIR=/mnt/system"
+	@echo "  sudo make install POSTOFFICE_ADMIN_MONIKER=jam  # isolated test only"
 
-install: $(CONFIG_FILES) $(PAM_FILES) $(SASL2_FILES) $(SYSTEMD_FILES)
+install: $(CONFIG_FILES) $(PAM_FILES) $(SYSTEMD_FILES)
 	@echo "Installing Cyrus IMAP configuration files..."
 	@echo ""
 	@echo "Creating directories..."
-	@sudo mkdir -p "$(ETCDIR)" "$(POSTOFFICE)" "$(SASL_ETCDIR)" "$(PAM_ETCDIR)" "$(SYSTEMD)"
+	@sudo mkdir -p "$(ETCDIR)" "$(POSTOFFICE)" "$(PAM_ETCDIR)" "$(SYSTEMD)"
 	@echo ""
 	@echo "Copying cyrus.conf to /etc/..."
 	@install -o root -g mail -m 640 cyrus.conf "$(ETCDIR)/cyrus.conf"
 	@echo "  -> $(ETCDIR)/cyrus.conf"
 	@echo ""
-	@echo "Copying imapd.conf to /etc/..."
-	@install -o root -g mail -m 640 imapd.conf "$(ETCDIR)/imapd.conf"
+	@echo "Rendering imapd.conf using postoffice.admin_moniker..."
+	@python3 render_imapd_conf.py --source imapd.conf --config "$(POSTOFFICE_CONFIG)" --output "$(ETCDIR)/imapd.conf"
+	@chown root:mail "$(ETCDIR)/imapd.conf"
+	@chmod 640 "$(ETCDIR)/imapd.conf"
 	@echo "  -> $(ETCDIR)/imapd.conf"
 	@echo ""
 	@echo "Installing cyrus.conf to postoffice..."
 	@install -o root -g mail -m 640 cyrus.conf "$(POSTOFFICE)/cyrus.conf"
 	@echo "  -> $(POSTOFFICE)/cyrus.conf"
 	@echo ""
-	@echo "Installing imapd.conf to postoffice..."
-	@install -o root -g mail -m 640 imapd.conf "$(POSTOFFICE)/imapd.conf"
+	@echo "Installing rendered imapd.conf to postoffice..."
+	@install -o root -g mail -m 640 "$(ETCDIR)/imapd.conf" "$(POSTOFFICE)/imapd.conf"
 	@echo "  -> $(POSTOFFICE)/imapd.conf"
 	@echo ""
 	@echo "Installing imapd.annotations..."
@@ -74,14 +80,6 @@ install: $(CONFIG_FILES) $(PAM_FILES) $(SASL2_FILES) $(SYSTEMD_FILES)
 	@echo "Installing pam.d-bbsengine6..."
 	@install -o root -g root -m 644 pam.d-bbsengine6 "$(PAM_ETCDIR)/bbsengine6"
 	@echo "  -> $(PAM_ETCDIR)/bbsengine6"
-	@echo ""
-	@echo "Installing sasl2-sql.conf..."
-	@install -o root -g root -m 640 sasl2-sql.conf "$(SASL_ETCDIR)/sql.conf"
-	@echo "  -> $(SASL_ETCDIR)/sql.conf"
-	@echo ""
-	@echo "Installing sasl2-sql.dbnpass.template (placeholder, mode 0600)..."
-	@[ -f "$(SASL_ETCDIR)/sql.dbnpass" ] || install -o root -g root -m 600 sasl2-sql.dbnpass.template "$(SASL_ETCDIR)/sql.dbnpass"
-	@echo "  -> $(SASL_ETCDIR)/sql.dbnpass (operator must set the password)"
 	@echo ""
 	@echo "Installing cyrus-imapd.service..."
 	@install -o root -g root -m 644 cyrus-imapd.service "$(SYSTEMD)/cyrus-imapd.service"
@@ -106,11 +104,9 @@ install: $(CONFIG_FILES) $(PAM_FILES) $(SASL2_FILES) $(SYSTEMD_FILES)
 	@echo "Next steps:"
 	@echo "  1. Reload systemd:         sudo systemctl daemon-reload"
 	@echo "  2. Restart Cyrus:          sudo systemctl restart cyrus-imapd"
-	@echo "  3. Set cyrus password:     sudo passwd cyrus"
-	@echo "  4. Create jam mailbox:      sudo cyradm -u cyrus localhost"
-	@echo "     -> cm user.jam"
-	@echo "     -> setacl user.jam jam lrs"
-	@echo "     -> exit"
+	@echo "  3. Verify the configured Postoffice admin can authenticate to Cyrus."
+	@echo "     Use POSTOFFICE_ADMIN_MONIKER=jam only for an isolated test server."
+	@echo "  4. Configure the shared namespace and create/verify mailboxes with cyradm."
 
 uninstall:
 	@echo "Removing Cyrus IMAP configuration files..."
@@ -129,10 +125,7 @@ uninstall:
 	@rm -f "$(PAM_ETCDIR)/imap"
 	@echo "Removing pam.d/bbsengine6..."
 	@rm -f "$(PAM_ETCDIR)/bbsengine6"
-	@echo "Removing /etc/sasl2/sql.conf..."
-	@rm -f "$(SASL_ETCDIR)/sql.conf"
-	@echo "Removing /etc/sasl2/sql.dbnpass..."
-	@rm -f "$(SASL_ETCDIR)/sql.dbnpass"
+	@echo "Leaving SASL configuration and credentials untouched (operator-managed)."
 	@echo "Removing systemd units..."
 	@rm -f "$(SYSTEMD)/cyrus-imapd.service"
 	@rm -f "$(SYSTEMD)/mcfeely-authd.service"
@@ -158,6 +151,7 @@ check:
 	@echo "  cyrus.conf         -> $(POSTOFFICE)/cyrus.conf"
 	@echo "  imapd.conf         -> $(POSTOFFICE)/imapd.conf"
 	@echo "  imapd.annotations  -> $(POSTOFFICE)/imapd.annotations"
+	@echo "  admins:            -> rendered from postoffice.admin_moniker in $(POSTOFFICE_CONFIG)"
 	@echo "  pam.d-imap         -> $(PAM_ETCDIR)/imap"
 	@echo "  cyrus-imapd.service-> $(SYSTEMD)/cyrus-imapd.service"
 	@echo ""

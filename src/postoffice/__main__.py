@@ -309,6 +309,51 @@ def _apply_imap_settings(args: argparse.Namespace) -> None:
         args.accept_self_signed = settings["accept_self_signed"]
 
 
+def _load_smtp_settings() -> dict[str, Any]:
+    """Load optional SMTP reply settings from Postoffice JSON/environment config."""
+    config_path = Path("/etc/postoffice/postoffice.json")
+    try:
+        root = load_postoffice_config(
+            config_file=str(config_path) if config_path.is_file() else None
+        )
+    except Exception as exc:
+        echo(f"Could not load Postoffice SMTP configuration: {exc}", level="warning")
+        root = {}
+    section = root.get("postoffice", {}) if isinstance(root, dict) else {}
+    if not isinstance(section, dict):
+        section = {}
+    nested = section.get("smtp", {})
+    if not isinstance(nested, dict):
+        nested = {}
+    return {
+        "host": nested.get("host") or section.get("smtp_host"),
+        "port": nested.get("port") or section.get("smtp_port") or 587,
+        "username": nested.get("username") or section.get("smtp_username"),
+        "from_address": nested.get("from_address") or section.get("smtp_from_address"),
+        "use_ssl": nested.get("use_ssl", section.get("smtp_use_ssl", False)),
+        "starttls": nested.get("starttls", section.get("smtp_starttls", True)),
+        "cafile": nested.get("cafile") or section.get("smtp_cafile"),
+        "capath": nested.get("capath") or section.get("smtp_capath"),
+    }
+
+
+def _apply_smtp_settings(args: argparse.Namespace) -> None:
+    """Populate unset SMTP options from configuration without loading secrets."""
+    settings = _load_smtp_settings()
+    for arg_name, setting_name in (
+        ("smtp_host", "host"),
+        ("smtp_port", "port"),
+        ("smtp_username", "username"),
+        ("smtp_from_address", "from_address"),
+        ("smtp_use_ssl", "use_ssl"),
+        ("smtp_starttls", "starttls"),
+        ("smtp_cafile", "cafile"),
+        ("smtp_capath", "capath"),
+    ):
+        if getattr(args, arg_name, None) is None:
+            setattr(args, arg_name, settings[setting_name])
+
+
 def _load_imap_config() -> tuple[str, int]:
     """Compatibility wrapper used by the IMAP connectivity checker."""
     settings = _load_imap_settings()
@@ -634,6 +679,7 @@ def handle_menu(args: argparse.Namespace) -> int:
     args.loginid = current_user
 
     _apply_imap_settings(args)
+    _apply_smtp_settings(args)
 
     # Check if user has SYSOP flag
     if pool is None:
@@ -795,6 +841,7 @@ def handle_tui(args: argparse.Namespace) -> int:
 
     args.loginid = current_user
     _apply_imap_settings(args)
+    _apply_smtp_settings(args)
 
     from bbsengine6 import screen
 
@@ -1300,6 +1347,7 @@ Commands:
 
 Options:
   --verbose                          Show verbose output
+  --install                          Install/verify database schema and exit
   --help, -h                         Show this help
   --version                          Show version
   --imaphost HOST                    IMAP server host (TUI and imap-check)
@@ -1309,12 +1357,18 @@ Options:
   --starttls / --no-starttls         Require STARTTLS when implicit TLS is disabled
   --cafile PATH                      PEM file of additional CA certificates to trust
   --capath PATH                      Directory of additional CA certificates to trust
+  --smtp-host HOST                   SMTP relay used for replies
+  --smtp-port PORT                   SMTP relay port (default: 587)
+  --smtp-username USER               SMTP auth user (password comes from member outbound secret)
+  --smtp-use-ssl / --no-smtp-use-ssl  Use implicit TLS for SMTP
+  --smtp-starttls / --no-smtp-starttls Require STARTTLS for SMTP
   --insecure                         Skip TLS cert verification for IMAP check (DEV ONLY)
   --accept-self-signed / --no-accept-self-signed
                                       Disable IMAP certificate verification (DEV ONLY). Default: disabled.
 
 Examples:
   python -m postoffice                          (runs menu)
+  postoffice --install                          (install/verify Postoffice database schema)
   python -m postoffice imap-check
   python -m postoffice imap-check --verbose
   python -m postoffice imap-check --imaphost mail.example.com
@@ -1341,6 +1395,11 @@ Examples:
         "--version",
         action="store_true",
         help="Show version",
+    )
+    parser.add_argument(
+        "--install",
+        action="store_true",
+        help="Install/verify Postoffice database schema and exit",
     )
     parser.add_argument(
         "--imaphost",
@@ -1379,6 +1438,24 @@ Examples:
         type=str,
         help="Path to a directory of CA certs (c_rehash format) to trust for IMAP TLS verification (for imap-check)",
     )
+    parser.add_argument("--smtp-host", type=str, default=None, help="SMTP relay host for replies")
+    parser.add_argument("--smtp-port", type=int, default=None, help="SMTP relay port for replies")
+    parser.add_argument("--smtp-username", type=str, default=None, help="SMTP auth username; password uses the member outbound secret")
+    parser.add_argument("--smtp-from-address", type=str, default=None, help="Optional From address override for replies")
+    parser.add_argument(
+        "--smtp-use-ssl",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Use implicit TLS for SMTP replies",
+    )
+    parser.add_argument(
+        "--smtp-starttls",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Require STARTTLS for SMTP replies (default: yes)",
+    )
+    parser.add_argument("--smtp-cafile", type=str, default=None, help="SMTP TLS CA bundle")
+    parser.add_argument("--smtp-capath", type=str, default=None, help="SMTP TLS CA directory")
     parser.add_argument(
         "--insecure",
         action="store_true",
@@ -1521,6 +1598,12 @@ def main(args: Any, **kwargs):
     if bbsengine6_module.runmodule(parsed, "startup", package="bbsengine6") is False:
         echo("bbsengine6 startup failed", level="error")
         return False
+
+    # The startup chain above installs Postoffice's schema migrations. This
+    # explicit flag gives operators a non-interactive install-only invocation.
+    if getattr(parsed, "install", False):
+        echo("Postoffice database schema installed and verified.", level="ok")
+        return True
 
     # Route commands
     command_map = {

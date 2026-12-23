@@ -64,6 +64,14 @@ prefix would risk producing `shared/shared/trouble`.
 - [x] Run the integration test with Jam's PAM/IMAP password re-entered and exported in the same shell — 3 passed against the then-visible mailbox path.
 - [ ] If changing Jam's password, use the authorized system account workflow and account for its effect on all local PAM services (not just IMAP). If the secret shown in the failed test traceback was real, rotate it; never record it here.
 
+## Jam INBOX fixture messages
+
+- [x] Add `scripts/add-jam-imap-fixtures.py`: prompts for Jam's password without echoing it, verifies TLS, checks stable fixture IDs, and APPENDs three synthetic messages directly to `INBOX` without an MTA.
+- [x] Add `--check-only` to the fixture utility; it searches only and never APPENDs messages.
+- [x] Validate the script's CLI and three-message builder offline.
+- [x] Provide `scripts/add-jam-imap-fixtures.py`; the user reports running it from Jam's shell. This workspace cannot access Jam's credential or the Cyrus LMTP socket, so it has not independently verified delivery.
+- [x] Run `python3 scripts/add-jam-imap-fixtures.py --check-only` on `minotaur`; confirmed fixture IDs `postoffice-jam-fixture-001`, `-002`, and `-003` are all present in Jam's INBOX. The command was read-only and prompted for the password without echoing it.
+
 ## Repeatable Cyrus onboarding checklist
 
 Assume `sharedprefix: shared` and `/` hierarchy separators for the client

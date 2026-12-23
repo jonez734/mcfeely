@@ -5,9 +5,10 @@
 The repository/project remains **`mistermcfeely`**. The Python distribution,
 import package, executable, and documentation brand are **Postoffice**.
 
-This document describes the current first-release IMAP contract: member-authenticated
-mailbox listing, read-only message viewing, and shared-message claim/unclaim. Sending,
-replying, and forwarding are not implemented in this release.
+This document describes the current IMAP contract: member-authenticated mailbox
+listing, read-only message viewing, UID-scoped deletion, and shared-message
+claim/unclaim. Replies are sent through a separately configured SMTP relay; new
+message composition, reply-all, and forwarding are not implemented.
 
 ## Connection and identity
 
@@ -52,6 +53,20 @@ The interactive client uses `imap_host`, `imap_port`, TLS settings, and the curr
 member's credentials. The separate `mailboxes` entries configure background checks;
 they do not become interactive user credentials.
 
+## Cyrus admin identity
+
+The optional `postoffice.admin_moniker` key in `/etc/postoffice/postoffice.json`
+selects the Cyrus `admins:` principal. `POSTOFFICE_ADMIN_MONIKER` overrides it
+for a one-time render; `jam` is intended only for an isolated test instance.
+The install renderer places this value into Cyrus's `imapd.conf` because Cyrus
+does not read the Postoffice JSON file directly. This server-admin identity is
+separate from the Postoffice TUI's BBS `issysop` authorization.
+
+When using SQL auxprop, the selected principal must also exist in the BBS member
+database with an enabled, approved, unexpired SASL password hash. Configure the
+admin moniker before switching authentication modes and verify its Cyrus admin
+login before removing any break-glass path.
+
 ## IMAP behavior
 
 - Discover visible folders using `LIST`; do not assume that `INBOX` is the only
@@ -60,6 +75,9 @@ they do not become interactive user credentials.
   when associating local state with a mailbox.
 - Fetch headers with `BODY.PEEK[HEADER.FIELDS ...]` and message previews with a
   bounded `BODY.PEEK[]` request. Browsing does not mark a message `\Seen`.
+- Delete with `UID STORE +FLAGS.SILENT (\Deleted)` and use `UID EXPUNGE <uid>`
+  only when Cyrus advertises UIDPLUS. Never issue mailbox-wide EXPUNGE from
+  Postoffice; without UIDPLUS, the message remains marked for later expunge.
 - Inspect every command's status and distinguish an empty mailbox from a failed
   `LIST`, `SELECT`, `SEARCH`, `FETCH`, or `STORE` operation.
 - Email text is untrusted. Terminal control characters and BBS formatting commands
@@ -102,10 +120,22 @@ been validated against a live server; verify them against the exact Cyrus versio
 before installing them. Do not copy the historical configuration examples without
 that validation.
 
+## Reply delivery
+
+Reply headers use `Reply-To` when present, otherwise the original `From`; the
+reply preserves `In-Reply-To` and `References`. Replies require an SMTP relay
+configured under `postoffice.smtp` or through `POSTOFFICE_SMTP_*` settings. The
+member's configured email address is the default From address. If SMTP
+authentication is enabled, Postoffice retrieves the member's outbound secret
+through its encrypted password service. The SMTP password is not accepted on
+the command line. Replies cannot be delivered until a local MTA or remote relay
+is active and configured.
+
 ## Tests and deployment boundary
 
-Unit tests use IMAP protocol fakes and cover TLS defaults, STARTTLS negotiation,
-UID operations, literal parsing, claim ownership, fallback behavior, and timestamps.
+Unit tests use IMAP/SMTP protocol fakes and cover TLS defaults, STARTTLS
+negotiation, UID operations, safe deletion, reply headers, claim ownership,
+fallback behavior, and timestamps.
 Live Cyrus integration must use a dedicated non-production server/account/mailbox.
 No live Cyrus test target is available in the current development environment, so
 the deployment-specific ANNOTATE definition and ACL behavior remain to be verified

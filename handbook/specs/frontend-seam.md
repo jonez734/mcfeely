@@ -24,6 +24,8 @@ The Postoffice requests are immutable dataclasses in `postoffice.requests`:
 | `ReadMessageRequest` | `mailbox` | `moniker`, `mailbox_name`, `uid`; `max_bytes` defaults to 262144 | TUI |
 | `ClaimMessageRequest` | `mailbox` | `moniker`, `mailbox_name`, `uid` | TUI |
 | `UnclaimMessageRequest` | `mailbox` | `moniker`, `mailbox_name`, `uid` | TUI |
+| `DeleteMessageRequest` | `mailbox` | `moniker`, `mailbox_name`, `uid` | TUI |
+| `ReplyMessageRequest` | `mailbox` | `moniker`, `mailbox_name`, `uid`, `body` | TUI |
 
 `LoginRequest` is supplied by `bbsengine6.seam.requests` and is also handled
 by `PostofficeDomain`. The WebSocket auth adapter sends it to the domain;
@@ -60,13 +62,19 @@ Postoffice TUI navigation uses `bbsengine6.menu_next` through the shared
 - `read_line_menu()` wraps `read_menu(mode="line")` and binds the active
   Postoffice args to `inputstring`. It is used for the main menu, Cyrus admin,
   project aliases, address/domain management, password management, and
-  categorical choices such as delivery and password type.
+  categorical choices such as delivery and password type. Typed `?` or `help`
+  opens a paused help screen; F1 displays the generated menu help text.
 - `read_listbox_items()` wraps `read_menu(mode="listbox")` for selecting
   addresses, domains, shared mailboxes, and messages. It pages rows with unique
   single-character shortcuts and explicit next/previous/cancel choices; a
-  selected row is returned through `Choice.result`.
-- Message list/read/claim operations still use typed domain requests. The
-  message action prompt is an explicit line menu for claim/unclaim or back.
+  selected row is returned through `Choice.result`. It adds no Help row: a
+  temporary bottombar fragment advertises `?` and F1, and both keys invoke the
+  help screen before the listbox redraws.
+- Message list/read/reply/delete/claim operations use typed domain requests.
+  The action prompt is an explicit line menu for reply, delete, claim/unclaim,
+  or back. Delete is UID-scoped and uses `UID EXPUNGE` only when Cyrus advertises
+  UIDPLUS; it never runs mailbox-wide EXPUNGE. Replies preserve message threading
+  headers and use a configured SMTP relay.
 - Dates are formatted through `postoffice.dates.format_datestamp()`, which
   parses the source value to `datetime` before calling
   `bbsengine6.util.datestamp()`.
@@ -74,10 +82,10 @@ Postoffice TUI navigation uses `bbsengine6.menu_next` through the shared
 Scalar input remains outside menus: text and IDs use `inputstring`, yes/no
 confirmations use `inputboolean`, and secrets use masked `inputpassword`.
 Password prompts must never be embedded in menu options. The initial mail UI
-supports listing, reading, and claim/unclaim; sending, replying, and forwarding
-remain outside this first release. The legacy `PasswordManager` TUI uses the
-same menu adapter if invoked, although it is not currently wired into the main
-CLI.
+supports listing, reading, replying, deleting, and claim/unclaim; new-message
+composition, reply-all, and forwarding remain outside this release. The legacy
+`PasswordManager` TUI uses the same menu adapter if invoked, although it is not
+currently wired into the main CLI.
 
 ## WebSocket adapter and current limits
 
@@ -91,9 +99,9 @@ mail operations over WebSocket:
 | `mailbox_status` | No IMAP domain request; reads poller status | `mailbox_status` |
 
 The WebSocket adapter runs blocking domain calls in `asyncio.to_thread`.
-Listing and check-mail require a registered session. Although the shared domain
-already handles list-message, read-message, claim, and unclaim requests, those
-four operations are **not currently registered as WebSocket wire messages**;
+Listing and check-mail require a registered session. List-message,
+read-message, claim, unclaim, delete, and reply requests are handled by the
+shared domain but are **not currently registered as WebSocket wire messages**;
 they are used by the TUI. Do not document them as remotely available until a
 wire contract and tests are added.
 

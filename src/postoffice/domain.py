@@ -7,6 +7,7 @@ read terminal input or print; the TUI and API adapt the same requests/results.
 from __future__ import annotations
 
 import logging
+import smtplib
 from contextlib import contextmanager
 from email.message import Message
 from email.parser import BytesParser
@@ -25,11 +26,14 @@ from . import imap_lib
 from .requests import (
     ClaimMessageRequest,
     CheckMailRequest,
+    DeleteMessageRequest,
     ListMailboxesRequest,
     ListMessagesRequest,
+    ReplyMessageRequest,
     ReadMessageRequest,
     UnclaimMessageRequest,
 )
+from . import smtp_client
 from .services import postoffice_client
 
 logger = logging.getLogger(__name__)
@@ -55,6 +59,8 @@ class PostofficeDomain:
         self._seam.on(CheckMailRequest, self._check_mail)
         self._seam.on(ListMessagesRequest, self._list_messages)
         self._seam.on(ReadMessageRequest, self._read_message)
+        self._seam.on(DeleteMessageRequest, self._delete_message)
+        self._seam.on(ReplyMessageRequest, self._reply_message)
         self._seam.on(ClaimMessageRequest, self._claim_message)
         self._seam.on(UnclaimMessageRequest, self._unclaim_message)
 
@@ -210,7 +216,9 @@ class PostofficeDomain:
                         f"Cyrus denied access to mailbox {mailbox}",
                     )
                 uidvalidity = imap_lib.get_uidvalidity(conn)
-                uids = sorted(imap_lib.search_uids(conn), reverse=True)[:limit]
+                uids = sorted(
+                    imap_lib.search_uids(conn, "UNDELETED"), reverse=True
+                )[:limit]
                 messages = []
                 for uid in uids:
                     headers = imap_lib.get_message_headers(conn, uid)
@@ -272,6 +280,106 @@ class PostofficeDomain:
         except Exception:
             logger.exception("Postoffice could not fetch UID %s from %s", request.uid, mailbox)
             return refusal(ErrorCode.SERVICE_ERROR.value, "Could not fetch the message")
+
+    def _delete_message(self, request: DeleteMessageRequest) -> ActionResult:
+        mailbox = request.mailbox_name.strip()
+        uid = request.uid
+        if not mailbox or isinstance(uid, bool) or uid <= 0:
+            return refusal(ErrorCode.INVALID_ACTION.value, "A mailbox and valid UID are required")
+        try:
+            with self._member_connection(request.moniker or "") as conn:
+                if not imap_lib.select_mailbox(conn, mailbox, readonly=False):
+                    return refusal(
+                        ErrorCode.NOT_IN_SCOPE.value,
+                        f"Cyrus denied delete access to mailbox {mailbox}",
+                    )
+                marked, expunged = imap_lib.delete_message_by_uid(conn, uid)
+            message = (
+                "Message deleted"
+                if expunged
+                else "Message marked deleted; server will expunge it later"
+            )
+            return success(
+                {"mailbox": mailbox, "uid": uid, "deleted": marked, "expunged": expunged},
+                message=message,
+            )
+        except PermissionError as exc:
+            return refusal(ErrorCode.NOT_AUTHENTICATED.value, str(exc))
+        except Exception:
+            logger.exception("Postoffice could not delete UID %s from %s", uid, mailbox)
+            return refusal(ErrorCode.SERVICE_ERROR.value, "Could not delete the message")
+
+    def _member_email(self, moniker: str) -> Optional[str]:
+        """Return a member's configured email address without logging PII."""
+        with self._database_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT email FROM engine.__member WHERE moniker = %s",
+                    (moniker,),
+                )
+                row = cur.fetchone()
+        if isinstance(row, dict):
+            value = row.get("email")
+        elif isinstance(row, (tuple, list)) and row:
+            value = row[0]
+        else:
+            value = None
+        return str(value).strip() if value else None
+
+    def _reply_message(self, request: ReplyMessageRequest) -> ActionResult:
+        mailbox = request.mailbox_name.strip()
+        uid = request.uid
+        body = request.body
+        moniker = request.moniker or ""
+        if not mailbox or isinstance(uid, bool) or uid <= 0 or not moniker:
+            return refusal(
+                ErrorCode.INVALID_ACTION.value,
+                "A member, mailbox, and valid UID are required",
+            )
+        if not isinstance(body, str) or not body.strip():
+            return refusal(ErrorCode.INVALID_ACTION.value, "Reply text must not be empty")
+        if len(body.encode("utf-8")) > 64 * 1024:
+            return refusal(ErrorCode.INVALID_ACTION.value, "Reply text exceeds 64 KiB")
+        try:
+            with self._member_connection(moniker) as conn:
+                if not imap_lib.select_mailbox(conn, mailbox, readonly=True):
+                    return refusal(
+                        ErrorCode.NOT_IN_SCOPE.value,
+                        f"Cyrus denied access to mailbox {mailbox}",
+                    )
+                headers = imap_lib.get_message_headers(conn, uid)
+            if not headers:
+                return refusal(ErrorCode.SCOPE_NOT_FOUND.value, "Message UID not found")
+
+            settings = smtp_client.smtp_settings_from_args(self.args)
+            sender_address = settings.from_address or self._member_email(moniker)
+            if not sender_address:
+                return refusal(
+                    ErrorCode.INVALID_ACTION.value,
+                    "Set the member email address or configure smtp.from_address before replying",
+                )
+
+            receipt = smtp_client.send_reply(
+                self.args,
+                moniker=moniker,
+                sender_address=sender_address,
+                headers=headers,
+                body=body,
+            )
+            return success(
+                {"mailbox": mailbox, "uid": uid, "reply": receipt},
+                message=f"Reply sent to {receipt['to']}",
+            )
+        except PermissionError as exc:
+            return refusal(ErrorCode.NOT_AUTHENTICATED.value, str(exc))
+        except smtp_client.SMTPConfigurationError as exc:
+            return refusal(ErrorCode.SERVICE_ERROR.value, str(exc))
+        except (ValueError, smtplib.SMTPException, OSError) as exc:
+            logger.warning("Postoffice reply failed for %s UID %s: %s", mailbox, uid, exc)
+            return refusal(ErrorCode.SERVICE_ERROR.value, "Could not send the reply")
+        except Exception:
+            logger.exception("Postoffice reply failed for %s UID %s", mailbox, uid)
+            return refusal(ErrorCode.SERVICE_ERROR.value, "Could not send the reply")
 
     def _claim_message(self, request: ClaimMessageRequest) -> ActionResult:
         return self._change_claim(request, unclaim=False)
