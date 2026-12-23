@@ -14,9 +14,9 @@ from typing import Any
 
 from bbsengine6.io import echo
 from bbsengine6.io.echo import echo_traceback
-from bbsengine6.io.inputchoice import inputchoice
 from bbsengine6.io.inputboolean import inputboolean
 from bbsengine6.io import inputstring
+from bbsengine6.menu_next import MenuOption
 from bbsengine6 import database, member, util
 from . import startup
 from .dates import format_datestamp
@@ -26,6 +26,7 @@ from .tui.message_interface import run as _message_interface_run
 from .tui.cyrus_admin import run as _cyrus_admin_run
 from .tui.projects import run as projects_run
 from .tui.address_manager import run as address_manager_run
+from .tui.menu import read_line_menu
 from bbsengine6 import message as _message_module
 
 
@@ -659,23 +660,35 @@ def handle_menu(args: argparse.Namespace) -> int:
         util.heading("postoffice")
 
         if is_sysop:
-            optionstr = "tnmax"
             helptext = "(t)ui messages, (n)otifications, (m)anage accounts, (a)dmin menu, e(x)it"
+            options = (
+                MenuOption("t", "Message interface", aliases=("tui", "messages")),
+                MenuOption("n", "Notifications", aliases=("notifications",)),
+                MenuOption("m", "Manage accounts", aliases=("accounts",)),
+                MenuOption("a", "Admin menu", aliases=("admin",)),
+                MenuOption("x", "Exit", aliases=("q", "quit", "exit")),
+            )
         else:
-            optionstr = "tnqx"
             helptext = "(t)ui messages, (n)otifications, e(x)it"
+            options = (
+                MenuOption("t", "Message interface", aliases=("tui", "messages")),
+                MenuOption("n", "Notifications", aliases=("notifications",)),
+                MenuOption("x", "Exit", aliases=("q", "quit", "exit")),
+            )
 
-        choice = inputchoice(
+        echo(helptext)
+        choice = read_line_menu(
+            args,
             "Choose action: ",
-            optionstr,
+            options,
             default="t",
             help=helptext,
         )
 
-        if choice in ("Q", "X"):
+        if choice.key == "x":
             echo("Goodbye!")
             return 0
-        elif choice == "T":
+        elif choice.key == "t":
             from bbsengine6 import screen
 
             try:
@@ -701,7 +714,7 @@ def handle_menu(args: argparse.Namespace) -> int:
                     )
                 except termios.error:
                     pass
-        elif choice == "N":
+        elif choice.key == "n":
             from bbsengine6 import screen
 
             try:
@@ -727,7 +740,7 @@ def handle_menu(args: argparse.Namespace) -> int:
                     )
                 except termios.error:
                     pass
-        elif choice == "M":
+        elif choice.key == "m":
             from bbsengine6 import screen
 
             try:
@@ -751,7 +764,7 @@ def handle_menu(args: argparse.Namespace) -> int:
                     )
                 except termios.error:
                     pass
-        elif choice == "A" and is_sysop:
+        elif choice.key == "a" and is_sysop:
             echo("Admin features not yet implemented", level="error")
 
 

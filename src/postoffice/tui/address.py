@@ -4,12 +4,13 @@
 import re
 from typing import Any, Optional
 
-from bbsengine6.io import echo, inputstring, inputchoice, inputboolean
+from bbsengine6.io import echo, inputstring, inputboolean
 from bbsengine6.io.echo import echo_traceback
+from bbsengine6.menu_next import MenuOption
 from bbsengine6.util import heading
 from bbsengine6 import database
-from bbsengine6.listbox import Listbox, ListboxItem
 from ..dates import format_datestamp
+from .menu import read_line_menu, read_listbox_items
 
 
 LOCAL_PART_PATTERN = re.compile(r"^[a-zA-Z0-9_\-\.]+$")
@@ -175,10 +176,20 @@ def _add_address(
         return
 
     echo("Kind: (i)map -> IMAP mailbox, (m)ailman -> mailing list, (b)oth -> both")
-    kind_choice = inputchoice("Delivery kind: ", "imb", default="i")
+    kind_choice = read_line_menu(
+        args,
+        "Delivery kind: ",
+        (
+            MenuOption("i", "IMAP", aliases=("imap",)),
+            MenuOption("m", "Mailman", aliases=("mailman",)),
+            MenuOption("b", "Both", aliases=("both",)),
+        ),
+        default="i",
+        help="Choose imap (i), mailman (m), or both (b)",
+    ).key
 
     kind_map = {"i": "imap", "m": "mailman", "b": "both"}
-    kind = kind_map.get(kind_choice.lower(), "imap")
+    kind = kind_map[kind_choice]
 
     description = inputstring("Description (optional): ", args=args) or None
 
@@ -237,11 +248,19 @@ def _change_address(
 
     if new_dest != address["destination"]:
         echo("Kind: (i)map, (m)ailman, (b)oth")
-        kind_choice = inputchoice(
-            "New kind: ", "imb", default=address["kind"][0].lower()
-        )
+        kind_choice = read_line_menu(
+            args,
+            "New kind: ",
+            (
+                MenuOption("i", "IMAP", aliases=("imap",)),
+                MenuOption("m", "Mailman", aliases=("mailman",)),
+                MenuOption("b", "Both", aliases=("both",)),
+            ),
+            default=address["kind"][0].lower(),
+            help="Choose imap (i), mailman (m), or both (b)",
+        ).key
         kind_map = {"i": "imap", "m": "mailman", "b": "both"}
-        new_kind = kind_map.get(kind_choice.lower(), address["kind"])
+        new_kind = kind_map[kind_choice]
     else:
         new_kind = address["kind"]
 
@@ -371,23 +390,18 @@ def _select_address(
                     echo(f"No addresses for {domain_name}", level="error")
                     return None
 
-                items = []
+                entries = []
                 for row in rows:
                     full_addr = f"{row['local_part']}@{domain_name}"
                     status = "[*] " if row["enabled"] else "[-] "
-                    content = f"{status}{full_addr}"
-                    items.append(ListboxItem(content=content, pk=row["id"], data=row))
+                    entries.append((f"{status}{full_addr}", row))
 
-                lb = Listbox(
+                return read_listbox_items(
                     args,
                     title=f"Addresses: {domain_name}",
-                    items=items,
-                    itemsperpage=20,
+                    prompt="Select address: ",
+                    entries=entries,
                 )
-                result = lb.run("Select address: ")
-
-                if result.status == "selected" and result.item:
-                    return result.item.data
 
     except Exception:
         echo_traceback("Error listing addresses")
@@ -411,24 +425,34 @@ def run(
         heading(f"Addresses: {domain_name}")
         echo("")
 
-        choice = inputchoice(
+        echo(_help())
+        choice = read_line_menu(
+            args,
             "Choose action: ",
-            "lacedixq",
+            (
+                MenuOption("l", "List addresses", aliases=("list",)),
+                MenuOption("a", "Add address", aliases=("add",)),
+                MenuOption("c", "Change address", aliases=("change",)),
+                MenuOption("e", "Enable/disable address", aliases=("enable", "disable")),
+                MenuOption("d", "Delete address", aliases=("delete",)),
+                MenuOption("i", "Address info", aliases=("info",)),
+                MenuOption("x", "Quit", aliases=("q", "quit", "exit")),
+            ),
             default="l",
-            help=_help,
+            help=_help(),
         )
 
-        if choice in ("Q",):
+        if choice.key == "x":
             return 0
-        elif choice == "L":
+        elif choice.key == "l":
             _list_addresses(args, pool, domain_id, domain_name, current_user)
-        elif choice == "A":
+        elif choice.key == "a":
             _add_address(args, pool, domain_id, domain_name, current_user)
-        elif choice == "C":
+        elif choice.key == "c":
             _change_address(args, pool, domain_id, domain_name, current_user)
-        elif choice == "E":
+        elif choice.key == "e":
             _toggle_enabled(args, pool, domain_id, domain_name, current_user)
-        elif choice == "D":
+        elif choice.key == "d":
             _delete_address(args, pool, domain_id, domain_name)
-        elif choice == "I":
+        elif choice.key == "i":
             _info_address(args, pool, domain_id, domain_name)

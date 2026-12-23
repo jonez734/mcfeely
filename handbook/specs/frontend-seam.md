@@ -54,19 +54,30 @@ and only plain-text body content is returned for display.
 
 ## TUI adapter
 
-`postoffice.tui.message_interface.MessageInterface` is a terminal adapter over
-the domain. It:
+Postoffice TUI navigation uses `bbsengine6.menu_next` through the shared
+`postoffice.tui.menu` helpers:
 
-1. Uses `bbsengine6.menu_next.read_menu(mode="line")` for typed commands.
-2. Uses `mode="listbox"` for mailbox and message selection, paging the choices
-   so the menu does not exceed the available one-character keys.
-3. Sends typed list/read/claim requests and renders `ActionResult` and event
-   content at the terminal boundary.
-4. Formats dates through `postoffice.dates.format_datestamp()`, which parses
-   the source value to `datetime` before calling `bbsengine6.util.datestamp()`.
+- `read_line_menu()` wraps `read_menu(mode="line")` and binds the active
+  Postoffice args to `inputstring`. It is used for the main menu, Cyrus admin,
+  project aliases, address/domain management, password management, and
+  categorical choices such as delivery and password type.
+- `read_listbox_items()` wraps `read_menu(mode="listbox")` for selecting
+  addresses, domains, shared mailboxes, and messages. It pages rows with unique
+  single-character shortcuts and explicit next/previous/cancel choices; a
+  selected row is returned through `Choice.result`.
+- Message list/read/claim operations still use typed domain requests. The
+  message action prompt is an explicit line menu for claim/unclaim or back.
+- Dates are formatted through `postoffice.dates.format_datestamp()`, which
+  parses the source value to `datetime` before calling
+  `bbsengine6.util.datestamp()`.
 
-The initial UI supports listing, reading, and claim/unclaim. Sending, replying,
-and forwarding are outside this first release.
+Scalar input remains outside menus: text and IDs use `inputstring`, yes/no
+confirmations use `inputboolean`, and secrets use masked `inputpassword`.
+Password prompts must never be embedded in menu options. The initial mail UI
+supports listing, reading, and claim/unclaim; sending, replying, and forwarding
+remain outside this first release. The legacy `PasswordManager` TUI uses the
+same menu adapter if invoked, although it is not currently wired into the main
+CLI.
 
 ## WebSocket adapter and current limits
 
@@ -95,10 +106,12 @@ not a reason to route unrelated account operations through the IMAP domain.
 
 Domain tests should verify typed request dispatch, `ActionResult` fields,
 member-authenticated connections and cleanup, read-only UID behavior, bounded
-message content, and emitted events. TUI tests should pin line/listbox modes
-and ensure terminal rendering is safe. API tests should verify authentication,
-wire response shapes, and that unimplemented wire operations remain
-unregistered. Bank handler tests cover own-account access, cross-account
+message content, and emitted events. `tests/test_menu_next_tui.py`,
+`tests/test_message_interface.py`, and `tests/test_tui_functional.py` pin the
+menu helper contract, line/listbox selection, aliases, paging, cancellation,
+sysop-only options, and safe secret prompting. API tests should verify
+authentication, wire response shapes, and that unimplemented wire operations
+remain unregistered. Bank handler tests cover own-account access, cross-account
 denial, sysop access, validation boundaries, and actor attribution.
 
 Run the local contract tests with:
@@ -106,7 +119,9 @@ Run the local contract tests with:
 ```bash
 PYTHONPATH=src python3.12 -m pytest -q \
   tests/test_postoffice_domain.py \
+  tests/test_menu_next_tui.py \
   tests/test_message_interface.py \
+  tests/test_tui_functional.py \
   tests/test_bank_handler.py \
   tests/test_postoffice_manual_check.py
 ```

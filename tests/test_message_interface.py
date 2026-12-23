@@ -86,7 +86,7 @@ class TestMessageInterfaceNonAdmin(unittest.TestCase):
 
     def test_command_menu_uses_line_mode(self):
         iface = MessageInterface(self.mock_args)
-        with patch("postoffice.tui.message_interface.read_menu", return_value=Choice("x")) as read_menu, \
+        with patch("postoffice.tui.menu.read_menu", return_value=Choice("x")) as read_menu, \
              patch("postoffice.tui.message_interface.echo"):
             self.assertEqual(iface.run(), 0)
         self.assertEqual(read_menu.call_args.kwargs["mode"], "line")
@@ -94,7 +94,7 @@ class TestMessageInterfaceNonAdmin(unittest.TestCase):
     def test_email_selection_uses_menu_next_listbox_mode(self):
         iface = MessageInterface(self.mock_args)
         with patch(
-            "postoffice.tui.message_interface.read_menu",
+            "postoffice.tui.menu.read_menu",
             return_value=Choice("a", result=("item", 123)),
         ) as read_menu:
             selected = iface._read_listbox_page(
@@ -102,6 +102,17 @@ class TestMessageInterfaceNonAdmin(unittest.TestCase):
             )
         self.assertEqual(selected, 123)
         self.assertEqual(read_menu.call_args.kwargs["mode"], "listbox")
+
+    def test_message_actions_use_line_menu_with_explicit_back(self):
+        iface = MessageInterface(self.mock_args)
+        with patch(
+            "postoffice.tui.menu.read_menu", return_value=Choice("b")
+        ) as read_menu, patch("postoffice.tui.message_interface.echo"):
+            iface._message_actions({"uid": 1, "claimed": False})
+
+        self.assertEqual(read_menu.call_args.kwargs["mode"], "line")
+        option_keys = [option.letter for option in read_menu.call_args.args[1]]
+        self.assertEqual(option_keys, ["c", "b"])
 
     def test_no_current_user_returns_error(self):
         """Test run() returns 1 when current_user cannot be determined."""

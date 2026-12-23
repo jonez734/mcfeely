@@ -3,12 +3,13 @@
 
 from typing import Any, Optional
 
-from bbsengine6.io import echo, inputstring, inputchoice, inputboolean
+from bbsengine6.io import echo, inputstring, inputboolean
 from bbsengine6.io.echo import echo_traceback
+from bbsengine6.menu_next import MenuOption
 from bbsengine6.util import heading
 from bbsengine6 import database
-from bbsengine6.listbox import Listbox, ListboxItem
 from ..dates import format_datestamp
+from .menu import read_line_menu, read_listbox_items
 
 
 def _help() -> str:
@@ -193,16 +194,12 @@ def _select_domain(args: Any, pool: Any) -> dict | None:
                     echo("No domains configured", level="error")
                     return None
 
-                items = [
-                    ListboxItem(content=row["name"], pk=row["id"], data=row)
-                    for row in rows
-                ]
-
-                lb = Listbox(args, title="Select Domain", items=items, itemsperpage=20)
-                result = lb.run("Select domain: ")
-
-                if result.status == "selected" and result.item:
-                    return result.item.data
+                return read_listbox_items(
+                    args,
+                    title="Select Domain",
+                    prompt="Select domain: ",
+                    entries=[(row["name"], row) for row in rows],
+                )
 
     except Exception:
         echo_traceback("Error listing domains")
@@ -219,22 +216,31 @@ def run(args: Any, moniker: str, pool: Optional[Any] = None, **kwargs) -> int:
         heading("Address Domains")
         echo("")
 
-        choice = inputchoice(
+        echo(_help())
+        choice = read_line_menu(
+            args,
             "Choose action: ",
-            "lacixq",
+            (
+                MenuOption("l", "List domains", aliases=("list",)),
+                MenuOption("a", "Add domain", aliases=("add",)),
+                MenuOption("c", "Change domain", aliases=("change",)),
+                MenuOption("i", "Domain info", aliases=("info",)),
+                MenuOption("x", "Toggle domain enabled", aliases=("toggle",)),
+                MenuOption("q", "Quit", aliases=("quit", "exit")),
+            ),
             default="l",
-            help=_help,
+            help=_help(),
         )
 
-        if choice in ("Q",):
+        if choice.key == "q":
             return 0
-        elif choice == "L":
+        elif choice.key == "l":
             _list_domains(args, pool, current_user)
-        elif choice == "A":
+        elif choice.key == "a":
             _add_domain(args, current_user)
-        elif choice == "C":
+        elif choice.key == "c":
             _change_domain(args, pool, current_user)
-        elif choice == "I":
+        elif choice.key == "i":
             _info_domain(args, pool)
-        elif choice == "X":
+        elif choice.key == "x":
             _toggle_enabled(args, pool, current_user)

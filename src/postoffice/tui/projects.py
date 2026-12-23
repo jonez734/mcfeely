@@ -3,11 +3,13 @@
 
 from typing import Any, Optional
 
-from bbsengine6.io import echo, inputstring, inputchoice
+from bbsengine6.io import echo, inputstring
 from bbsengine6.io.echo import echo_traceback
+from bbsengine6.menu_next import MenuOption
 from bbsengine6.util import heading
 from bbsengine6 import database
 from ..dates import format_datestamp
+from .menu import read_line_menu
 
 
 DEFAULT_DOMAIN = "projects.zoidtechnologies.com"
@@ -101,10 +103,20 @@ def _add_address(args: Any, pool: Any, current_user: str) -> None:
         return
 
     echo("Kind: (i)map -> user mailbox, (m)ailman -> mailing list, (b)oth -> both")
-    kind_choice = inputchoice("Delivery kind: ", "imb", default="i")
+    kind_choice = read_line_menu(
+        args,
+        "Delivery kind: ",
+        (
+            MenuOption("i", "IMAP", aliases=("imap",)),
+            MenuOption("m", "Mailman", aliases=("mailman",)),
+            MenuOption("b", "Both", aliases=("both",)),
+        ),
+        default="i",
+        help="Choose imap (i), mailman (m), or both (b)",
+    ).key
 
     kind_map = {"i": "imap", "m": "mailman", "b": "both"}
-    kind = kind_map.get(kind_choice.lower(), "imap")
+    kind = kind_map[kind_choice]
 
     description = inputstring("Description (optional): ", args=args) or None
 
@@ -175,12 +187,20 @@ def _change_address(args: Any, pool: Any, current_user: str) -> None:
                 new_dest = new_dest.strip() or row["destination"]
 
                 echo("Kind: (i)map, (m)ailman, (b)oth")
-                kind_choice = inputchoice(
-                    "New kind: ", "imb", default=row["kind"][0].lower()
-                )
+                kind_choice = read_line_menu(
+                    args,
+                    "New kind: ",
+                    (
+                        MenuOption("i", "IMAP", aliases=("imap",)),
+                        MenuOption("m", "Mailman", aliases=("mailman",)),
+                        MenuOption("b", "Both", aliases=("both",)),
+                    ),
+                    default=row["kind"][0].lower(),
+                    help="Choose imap (i), mailman (m), or both (b)",
+                ).key
 
                 kind_map = {"i": "imap", "m": "mailman", "b": "both"}
-                new_kind = kind_map.get(kind_choice.lower(), row["kind"])
+                new_kind = kind_map[kind_choice]
 
                 new_desc = inputstring(
                     f"New description [{row['description'] or ''}]: ", args=args
@@ -293,6 +313,10 @@ def run(args: Any, moniker: str, pool: Optional[Any] = None, **kwargs) -> int:
         current_user = getattr(args, "loginid", None)
         is_sysop = getattr(args, "issuperuser", False)
 
+        if not current_user:
+            echo("Error: Could not determine current user", level="error")
+            return 1
+
         if not is_sysop:
             echo(
                 "Error: Only administrators can manage projects addresses",
@@ -306,29 +330,40 @@ def run(args: Any, moniker: str, pool: Optional[Any] = None, **kwargs) -> int:
             echo(f"Domain: {DEFAULT_DOMAIN}")
             echo("")
 
-            choice = inputchoice(
+            echo(_help())
+            choice = read_line_menu(
+                args,
                 "Choose action: ",
-                "laciedhq",
+                (
+                    MenuOption("l", "List addresses", aliases=("list",)),
+                    MenuOption("a", "Add address", aliases=("add",)),
+                    MenuOption("c", "Change address", aliases=("change",)),
+                    MenuOption("i", "Address info", aliases=("info",)),
+                    MenuOption("e", "Enable address", aliases=("enable",)),
+                    MenuOption("d", "Disable address", aliases=("disable",)),
+                    MenuOption("h", "Help", aliases=("help",)),
+                    MenuOption("x", "Quit", aliases=("q", "quit", "exit")),
+                ),
                 default="l",
-                help=_help,
+                help=_show_help,
             )
 
-            if choice in ("Q",):
+            if choice.key == "x":
                 echo("Goodbye!")
                 return 0
-            elif choice == "L":
+            elif choice.key == "l":
                 _list_addresses(args, pool, current_user)
-            elif choice == "A":
+            elif choice.key == "a":
                 _add_address(args, pool, current_user)
-            elif choice == "C":
+            elif choice.key == "c":
                 _change_address(args, pool, current_user)
-            elif choice == "I":
+            elif choice.key == "i":
                 _info_address(args, pool)
-            elif choice == "E":
+            elif choice.key == "e":
                 _toggle_enabled(args, pool, current_user, True)
-            elif choice == "D":
+            elif choice.key == "d":
                 _toggle_enabled(args, pool, current_user, False)
-            elif choice == "H":
+            elif choice.key == "h":
                 _show_help()
 
     finally:

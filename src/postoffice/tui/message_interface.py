@@ -4,10 +4,10 @@
 import unicodedata
 from typing import Any, List, Dict, Optional
 from bbsengine6.io import echo
-from bbsengine6.io.getch import getch_str as getch
-from bbsengine6.menu_next import MenuOption, read_menu
+from bbsengine6.menu_next import MenuOption
 from ..dates import format_datestamp
 from ..domain import PostofficeDomain
+from .menu import read_line_menu, read_listbox_items
 from ..requests import (
     ClaimMessageRequest,
     ListMailboxesRequest,
@@ -41,13 +41,14 @@ class MessageInterface:
             echo("=== Postoffice ===", level="info")
             echo(f"User: {self.current_user}")
             echo("")
-            command = read_menu(
+            echo("Commands: list/messages, quit")
+            command = read_line_menu(
+                self.args,
                 "postoffice> ",
                 (
                     MenuOption("l", "List messages", aliases=("list", "messages")),
                     MenuOption("x", "Exit", aliases=("q", "quit", "exit")),
                 ),
-                mode="line",
                 default="l",
                 help="Commands: list (or l), quit (or x)",
             )
@@ -139,43 +140,8 @@ class MessageInterface:
     def _read_listbox_page(
         self, title: str, prompt: str, entries: List[tuple[str, Any]]
     ) -> Any:
-        """Read paged options through menu_next's listbox mode."""
-        keys = [key for key in "abcdefghijklmnopqrstuvwxyz" if key not in {"n", "p", "x"}]
-        page_size = len(keys)
-        page = 0
-        while True:
-            start = page * page_size
-            current = entries[start : start + page_size]
-            options = [
-                MenuOption(
-                    key,
-                    label,
-                    action=lambda _state, value=value: ("item", value),
-                )
-                for key, (label, value) in zip(keys, current)
-            ]
-            if page > 0:
-                options.append(MenuOption("p", "Previous page", action=lambda _s: ("page", -1)))
-            if start + page_size < len(entries):
-                options.append(MenuOption("n", "Next page", action=lambda _s: ("page", 1)))
-            options.append(MenuOption("x", "Cancel", action=lambda _s: ("cancel", None)))
-            choice = read_menu(
-                prompt,
-                options,
-                mode="listbox",
-                listbox_args=self.args,
-                listbox_title=title,
-                default="x",
-            )
-            result = choice.result
-            if not isinstance(result, tuple) or not result:
-                return None
-            if result[0] == "item":
-                return result[1]
-            if result[0] == "cancel":
-                return None
-            if result[0] == "page":
-                page = max(0, min(page + int(result[1]), (len(entries) - 1) // page_size))
+        """Read a paged selection through the shared menu_next adapter."""
+        return read_listbox_items(self.args, title, prompt, entries)
 
     def _message_detail(self, msg: Dict[str, Any]) -> None:
         """Read and display a bounded message through the Postoffice domain."""
@@ -229,17 +195,20 @@ class MessageInterface:
     def _message_actions(self, msg: Dict[str, Any]) -> None:
         """Handle actions available in the initial read-and-claim release."""
         echo("Actions:", level="info")
-        echo("  c   = claim/unclaim")
-        echo("  any key = back to list")
+        echo("  claim/unclaim (c), back (b)")
         echo("")
-
-        try:
-            key = getch()
-            if key and key.upper() == "C":
-                self._claim_message(msg)
-            # Any other key goes back to list
-        except (EOFError, KeyboardInterrupt):
-            pass
+        choice = read_line_menu(
+            self.args,
+            "Message action: ",
+            (
+                MenuOption("c", "Claim/unclaim", aliases=("claim", "unclaim")),
+                MenuOption("b", "Back", aliases=("back", "q", "x")),
+            ),
+            default="b",
+            help="Type claim (c) or back (b)",
+        )
+        if choice.key == "c":
+            self._claim_message(msg)
 
     def _claim_message(self, msg: Dict[str, Any]) -> None:
         """Submit a typed claim/unclaim request to the Postoffice domain."""

@@ -8,6 +8,7 @@ topic below; completed and pending items remain in checkbox form.
 - [BED integration](bed-integration.md)
 - [Architecture and cross-project coupling](architecture.md)
 - [Tests and historical test work](testing.md)
+- [`menu_next` TUI migration](menu-next.md)
 - [Security and configuration](security-and-config.md)
 - [Deployment and build operations](operations.md)
 - [Documentation follow-ups](documentation.md)

@@ -2,13 +2,14 @@
 # Text User Interface for managing Cyrus IMAP accounts and shared mailboxes
 
 from typing import Any
-from bbsengine6.io import echo
+from bbsengine6.io import echo, inputstring, inputboolean
 from bbsengine6.io.echo import echo_traceback
-from bbsengine6.io.inputchoice import inputchoice
+from bbsengine6.menu_next import MenuOption
 from bbsengine6.util import inputpassword, heading
 from bbsengine6 import database
 from .. import member_password, shared_mailbox_password
 from ..dates import format_datestamp
+from .menu import read_line_menu, read_listbox_items
 
 
 DEFAULT_EMAIL_DOMAIN = "local"
@@ -42,23 +43,35 @@ class CyrusAdmin:
             echo(f"Administrator: {self.current_user}")
             echo("")
 
-            choice = inputchoice(
+            menu_help = (
+                "(a)ccounts, (c)reate account, (s)hared mailboxes, "
+                "(m)anage mailbox, e(x)it"
+            )
+            echo(menu_help)
+            choice = read_line_menu(
+                self.args,
                 "Choose action: ",
-                "acsmxq",
+                (
+                    MenuOption("a", "List accounts", aliases=("accounts", "list")),
+                    MenuOption("c", "Create account", aliases=("create",)),
+                    MenuOption("s", "List shared mailboxes", aliases=("shared",)),
+                    MenuOption("m", "Manage shared mailbox", aliases=("manage",)),
+                    MenuOption("x", "Exit", aliases=("q", "quit", "exit")),
+                ),
                 default="m",
-                help="(a)ccounts, (c)reate account, (s)hared mailboxes, (m)anage mailbox, e(x)it, (q)uit",
+                help=menu_help,
             )
 
-            if choice in ("X", "Q"):
+            if choice.key == "x":
                 echo("Goodbye!")
                 return 0
-            elif choice == "A":
+            elif choice.key == "a":
                 self._list_accounts()
-            elif choice == "C":
+            elif choice.key == "c":
                 self._create_account()
-            elif choice == "S":
+            elif choice.key == "s":
                 self._list_shared_mailboxes()
-            elif choice == "M":
+            elif choice.key == "m":
                 self._manage_shared_mailbox()
 
     def _list_accounts(self) -> None:
@@ -100,7 +113,7 @@ class CyrusAdmin:
         echo("")
         heading("Create New Account")
 
-        moniker = input("Enter moniker for new account: ").strip()
+        moniker = (inputstring("Enter moniker for new account: ", args=self.args) or "").strip()
         if not moniker:
             echo("Moniker cannot be empty", level="error")
             return
@@ -151,10 +164,10 @@ class CyrusAdmin:
                 echo("⚠ Failed to set inbound password", level="error")
 
             # Optionally set outbound password
-            set_outbound = (
-                input("Set outbound (SMTP) password? (yes/no): ").strip().lower()
+            set_outbound = inputboolean(
+                "Set outbound (SMTP) password? [Y/N]: ", default="N"
             )
-            if set_outbound == "yes":
+            if set_outbound:
                 outbound_pwd = inputpassword("Enter outbound password: ")
                 if not outbound_pwd:
                     echo("Password cannot be empty", level="error")
@@ -231,12 +244,33 @@ class CyrusAdmin:
         echo("")
         heading("Manage Shared Mailbox")
 
-        # First, let user choose mailbox
+        # Select a mailbox by its visible name instead of requiring a numeric ID.
+        list_sql = "SELECT id, name FROM postoffice.shared_mailbox ORDER BY name"
         try:
-            mailbox_id = int(input("Enter mailbox ID: ").strip())
-        except ValueError:
-            echo("Invalid mailbox ID", level="error")
+            with database.connect(self.args, pool=self.pool) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(list_sql)
+                    rows = cur.fetchall()
+        except Exception:
+            echo_traceback("Error listing shared mailboxes")
             return
+
+        if not rows:
+            echo("No shared mailboxes found", level="error")
+            return
+
+        mailbox = read_listbox_items(
+            self.args,
+            title="Shared Mailboxes",
+            prompt="Select mailbox: ",
+            entries=[
+                (f"{row['name']} (ID: {row['id']})", row)
+                for row in rows
+            ],
+        )
+        if not mailbox:
+            return
+        mailbox_id = mailbox["id"]
 
         # Verify mailbox exists and get details
         sql = "SELECT id, name FROM postoffice.shared_mailbox WHERE id = %s"
@@ -257,23 +291,30 @@ class CyrusAdmin:
         echo("")
 
         while True:
-            choice = inputchoice(
+            menu_help = "(v)iew members, (c)reate mailbox, (s)et password, (b)ack, e(x)it"
+            echo(menu_help)
+            choice = read_line_menu(
+                self.args,
                 "Choose action: ",
-                "vcsbx",
+                (
+                    MenuOption("v", "View members", aliases=("view",)),
+                    MenuOption("c", "Create shared mailbox", aliases=("create",)),
+                    MenuOption("s", "Set password", aliases=("password",)),
+                    MenuOption("b", "Back", aliases=("back",)),
+                    MenuOption("x", "Exit submenu", aliases=("q", "quit", "exit")),
+                ),
                 default="v",
-                help="(v)iew members, (c)reate mailbox, (s)et password, (b)ack, e(x)it",
+                help=menu_help,
             )
 
-            if choice == "X":
+            if choice.key in {"x", "b"}:
                 return
-            elif choice == "B":
-                return
-            elif choice == "V":
+            elif choice.key == "v":
                 self._view_mailbox_members(mailbox_id, mailbox_name)
-            elif choice == "C":
+            elif choice.key == "c":
                 self._create_shared_mailbox()
                 return  # Return to main menu after creating
-            elif choice == "S":
+            elif choice.key == "s":
                 self._set_shared_mailbox_password(mailbox_id, mailbox_name)
 
     def _view_mailbox_members(self, mailbox_id: int, mailbox_name: str) -> None:
@@ -311,7 +352,7 @@ class CyrusAdmin:
         echo("")
         heading("Create Shared Mailbox")
 
-        name = input("Enter name for shared mailbox: ").strip()
+        name = (inputstring("Enter name for shared mailbox: ", args=self.args) or "").strip()
         if not name:
             echo("Name cannot be empty", level="error")
             return
@@ -343,7 +384,7 @@ class CyrusAdmin:
         echo("")
         echo(f"=== Set Password for {mailbox_name} ===")
 
-        member = input("Enter member moniker: ").strip()
+        member = (inputstring("Enter member moniker: ", args=self.args) or "").strip()
         if not member:
             echo("Member moniker cannot be empty", level="error")
             return
@@ -362,17 +403,23 @@ class CyrusAdmin:
             return
 
         # Ask which password type(s)
-        pwd_type = inputchoice(
+        echo("Set which password? (i)nbound, (o)utbound, (b)oth")
+        pwd_type = read_line_menu(
+            self.args,
             "Set which password? ",
-            "iob",
+            (
+                MenuOption("i", "Inbound", aliases=("inbound",)),
+                MenuOption("o", "Outbound", aliases=("outbound",)),
+                MenuOption("b", "Both", aliases=("both",)),
+            ),
             default="i",
             help="(i)nbound, (o)utbound, (b)oth",
-        )
+        ).key
 
         password_types = []
-        if pwd_type in ("I", "B"):
+        if pwd_type in ("i", "b"):
             password_types.append("inbound")
-        if pwd_type in ("O", "B"):
+        if pwd_type in ("o", "b"):
             password_types.append("outbound")
 
         for ptype in password_types:

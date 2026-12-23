@@ -2,9 +2,11 @@
 # Text User Interface for managing member and shared mailbox passwords
 
 from typing import Any
-from bbsengine6.io import echo
+from bbsengine6.io import echo, inputstring, inputboolean
+from bbsengine6.menu_next import MenuOption
 from bbsengine6.util import inputpassword
 from .. import member_password, shared_mailbox_password
+from .menu import read_line_menu
 
 
 class PasswordManager:
@@ -29,79 +31,137 @@ class PasswordManager:
                 echo("Mode: Administrator", level="info")
             echo("")
 
-            if self.is_sysop:
-                self._show_sysop_menu()
-            else:
-                self._show_member_menu()
-
             try:
-                choice = input("Enter choice (or 'q' to quit): ").strip().lower()
+                if self.is_sysop:
+                    self._show_sysop_menu()
+                    options = (
+                        MenuOption("a", "Set personal password", aliases=("1a",)),
+                        MenuOption("b", "View personal password status", aliases=("1b",)),
+                        MenuOption("c", "Delete personal password", aliases=("1c",)),
+                        MenuOption("d", "Set shared mailbox password", aliases=("2a",)),
+                        MenuOption("e", "View shared mailbox passwords", aliases=("2b",)),
+                        MenuOption("f", "Delete shared mailbox password", aliases=("2c",)),
+                        MenuOption("x", "Quit", aliases=("q", "quit", "exit")),
+                    )
+                    help_text = "Type a-f for an action or x to quit; legacy aliases 1a-1c and 2a-2c also work"
+                else:
+                    self._show_member_menu()
+                    options = (
+                        MenuOption("a", "Set inbound password", aliases=("1a", "inbound")),
+                        MenuOption("b", "Set outbound password", aliases=("1b", "outbound")),
+                        MenuOption("c", "View personal password status", aliases=("1c", "status")),
+                        MenuOption("d", "Delete inbound password", aliases=("1d",)),
+                        MenuOption("e", "Delete outbound password", aliases=("1e",)),
+                        MenuOption("f", "Set shared mailbox password", aliases=("2a",)),
+                        MenuOption("g", "View shared mailbox passwords", aliases=("2b",)),
+                        MenuOption("h", "Delete shared mailbox password", aliases=("2c",)),
+                        MenuOption("x", "Quit", aliases=("q", "quit", "exit")),
+                    )
+                    help_text = "Type a-h for an action or x to quit; legacy aliases 1a-1e and 2a-2c also work"
+
+                choice = read_line_menu(
+                    self.args,
+                    "Password manager> ",
+                    options,
+                    help=help_text,
+                )
             except (EOFError, KeyboardInterrupt):
                 echo("", level="info")
                 echo("Goodbye!", level="info")
                 return 0
 
-            if choice == "q":
+            if choice.key == "x":
                 echo("Goodbye!", level="info")
                 return 0
 
-            self._handle_choice(choice)
+            self._handle_choice(choice.key)
 
     def _show_member_menu(self) -> None:
         """Show member password management menu."""
-        echo("1. Manage Personal Account Passwords")
-        echo("   a. Set inbound password")
-        echo("   b. Set outbound password")
-        echo("   c. View password status")
-        echo("   d. Delete inbound password")
-        echo("   e. Delete outbound password")
+        echo("Personal account passwords:")
+        echo("  a/1a. Set inbound password")
+        echo("  b/1b. Set outbound password")
+        echo("  c/1c. View password status")
+        echo("  d/1d. Delete inbound password")
+        echo("  e/1e. Delete outbound password")
         echo("")
-        echo("2. Manage Shared Mailbox Passwords")
-        echo("   a. Set password for a mailbox")
-        echo("   b. View passwords for a mailbox")
-        echo("   c. Delete password for a mailbox")
+        echo("Shared mailbox passwords:")
+        echo("  f/2a. Set password for a mailbox")
+        echo("  g/2b. View passwords for a mailbox")
+        echo("  h/2c. Delete password for a mailbox")
+        echo("  x/q. Quit")
         echo("")
-        echo("q. Quit")
 
     def _show_sysop_menu(self) -> None:
         """Show sysop password management menu."""
-        echo("1. Manage Personal Account Passwords")
-        echo("   a. Set password for any member")
-        echo("   b. View password status for any member")
-        echo("   c. Delete password for any member")
+        echo("Personal account passwords:")
+        echo("  a/1a. Set password for any member")
+        echo("  b/1b. View password status for any member")
+        echo("  c/1c. Delete password for any member")
         echo("")
-        echo("2. Manage Shared Mailbox Passwords")
-        echo("   a. Set password for any member on any mailbox")
-        echo("   b. View passwords for any member on any mailbox")
-        echo("   c. Delete password for any member on any mailbox")
+        echo("Shared mailbox passwords:")
+        echo("  d/2a. Set password for any member on any mailbox")
+        echo("  e/2b. View passwords for any member on any mailbox")
+        echo("  f/2c. Delete password for any member on any mailbox")
+        echo("  x/q. Quit")
         echo("")
-        echo("q. Quit")
 
     def _handle_choice(self, choice: str) -> None:
         """Handle user menu choice."""
-        if choice == "1a":
+        if self.is_sysop:
+            if choice == "a":
+                self._set_personal_password(self._choose_password_type())
+            elif choice == "b":
+                self._view_personal_passwords()
+            elif choice == "c":
+                self._delete_personal_password(self._choose_password_type())
+            elif choice == "d":
+                self._set_shared_mailbox_password()
+            elif choice == "e":
+                self._view_shared_mailbox_passwords()
+            elif choice == "f":
+                self._delete_shared_mailbox_password()
+            else:
+                echo("Invalid choice", level="error")
+            return
+
+        if choice == "a":
             self._set_personal_password("inbound")
-        elif choice == "1b":
+        elif choice == "b":
             self._set_personal_password("outbound")
-        elif choice == "1c":
+        elif choice == "c":
             self._view_personal_passwords()
-        elif choice == "1d":
+        elif choice == "d":
             self._delete_personal_password("inbound")
-        elif choice == "1e":
+        elif choice == "e":
             self._delete_personal_password("outbound")
-        elif choice == "2a":
+        elif choice == "f":
             self._set_shared_mailbox_password()
-        elif choice == "2b":
+        elif choice == "g":
             self._view_shared_mailbox_passwords()
-        elif choice == "2c":
+        elif choice == "h":
             self._delete_shared_mailbox_password()
         else:
             echo("Invalid choice", level="error")
 
+    def _choose_password_type(self) -> str:
+        echo("Password type: (i)nbound, (o)utbound")
+        choice = read_line_menu(
+            self.args,
+            "Password type: ",
+            (
+                MenuOption("i", "Inbound", aliases=("inbound",)),
+                MenuOption("o", "Outbound", aliases=("outbound",)),
+            ),
+            default="i",
+            help="Choose inbound (i) or outbound (o)",
+        )
+        return "inbound" if choice.key == "i" else "outbound"
+
     def _set_personal_password(self, password_type: str) -> None:
         """Set personal account password."""
         if self.is_sysop:
-            member = input("Enter member moniker to manage: ").strip()
+            member = (inputstring("Enter member moniker to manage: ", args=self.args) or "").strip()
         else:
             member = self.current_user
 
@@ -133,7 +193,7 @@ class PasswordManager:
     def _view_personal_passwords(self) -> None:
         """View personal account password status."""
         if self.is_sysop:
-            member = input("Enter member moniker: ").strip()
+            member = (inputstring("Enter member moniker: ", args=self.args) or "").strip()
         else:
             member = self.current_user
 
@@ -158,7 +218,7 @@ class PasswordManager:
     def _delete_personal_password(self, password_type: str) -> None:
         """Delete personal account password."""
         if self.is_sysop:
-            member = input("Enter member moniker: ").strip()
+            member = (inputstring("Enter member moniker: ", args=self.args) or "").strip()
         else:
             member = self.current_user
 
@@ -166,12 +226,10 @@ class PasswordManager:
             echo("Invalid member moniker", level="error")
             return
 
-        confirm = (
-            input(f"Delete {password_type} password for {member}? (yes/no): ")
-            .strip()
-            .lower()
+        confirm = inputboolean(
+            f"Delete {password_type} password for {member}? [Y/N]: ", default="N"
         )
-        if confirm != "yes":
+        if not confirm:
             echo("Cancelled", level="info")
             return
 
@@ -189,20 +247,17 @@ class PasswordManager:
     def _set_shared_mailbox_password(self) -> None:
         """Set password for member on shared mailbox."""
         try:
-            mailbox_id = int(input("Enter mailbox ID: ").strip())
+            mailbox_id = int(
+                (inputstring("Enter mailbox ID: ", args=self.args) or "").strip()
+            )
         except ValueError:
             echo("Invalid mailbox ID", level="error")
             return
 
-        password_type = (
-            input("Enter password type (inbound/outbound): ").strip().lower()
-        )
-        if password_type not in ("inbound", "outbound"):
-            echo("Invalid password type", level="error")
-            return
+        password_type = self._choose_password_type()
 
         if self.is_sysop:
-            member = input("Enter member moniker: ").strip()
+            member = (inputstring("Enter member moniker: ", args=self.args) or "").strip()
         else:
             member = self.current_user
 
@@ -231,13 +286,15 @@ class PasswordManager:
     def _view_shared_mailbox_passwords(self) -> None:
         """View passwords for member on shared mailbox."""
         try:
-            mailbox_id = int(input("Enter mailbox ID: ").strip())
+            mailbox_id = int(
+                (inputstring("Enter mailbox ID: ", args=self.args) or "").strip()
+            )
         except ValueError:
             echo("Invalid mailbox ID", level="error")
             return
 
         if self.is_sysop:
-            member = input("Enter member moniker: ").strip()
+            member = (inputstring("Enter member moniker: ", args=self.args) or "").strip()
         else:
             member = self.current_user
 
@@ -265,20 +322,17 @@ class PasswordManager:
     def _delete_shared_mailbox_password(self) -> None:
         """Delete password for member on shared mailbox."""
         try:
-            mailbox_id = int(input("Enter mailbox ID: ").strip())
+            mailbox_id = int(
+                (inputstring("Enter mailbox ID: ", args=self.args) or "").strip()
+            )
         except ValueError:
             echo("Invalid mailbox ID", level="error")
             return
 
-        password_type = (
-            input("Enter password type (inbound/outbound): ").strip().lower()
-        )
-        if password_type not in ("inbound", "outbound"):
-            echo("Invalid password type", level="error")
-            return
+        password_type = self._choose_password_type()
 
         if self.is_sysop:
-            member = input("Enter member moniker: ").strip()
+            member = (inputstring("Enter member moniker: ", args=self.args) or "").strip()
         else:
             member = self.current_user
 
@@ -286,12 +340,10 @@ class PasswordManager:
             echo("Invalid member moniker", level="error")
             return
 
-        confirm = (
-            input(f"Delete {password_type} password for {member}? (yes/no): ")
-            .strip()
-            .lower()
+        confirm = inputboolean(
+            f"Delete {password_type} password for {member}? [Y/N]: ", default="N"
         )
-        if confirm != "yes":
+        if not confirm:
             echo("Cancelled", level="info")
             return
 

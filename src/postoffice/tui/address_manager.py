@@ -4,13 +4,14 @@
 import subprocess
 from typing import Any, Optional
 
-from bbsengine6.io import echo, inputchoice, inputboolean
+from bbsengine6.io import echo, inputboolean
 from bbsengine6.io.echo import echo_traceback
+from bbsengine6.menu_next import MenuOption
 from bbsengine6.util import heading
 from bbsengine6 import database
-from bbsengine6.listbox import Listbox, ListboxItem
 
 from . import address_domain, address
+from .menu import read_line_menu, read_listbox_items
 
 
 PGSQL_TEMPLATE = """# {domain_name} - Postfix PostgreSQL lookup
@@ -51,20 +52,17 @@ def _select_domain(args: Any, pool: Any) -> dict | None:
                     echo("Add one via (d)omains menu")
                     return None
 
-                items = []
+                entries = []
                 for row in rows:
                     status = "[*]" if row["enabled"] else "[-]"
-                    items.append(
-                        ListboxItem(
-                            content=f"{status} {row['name']}", pk=row["id"], data=row
-                        )
-                    )
+                    entries.append((f"{status} {row['name']}", row))
 
-                lb = Listbox(args, title="Select Domain", items=items, itemsperpage=20)
-                result = lb.run("Select domain: ")
-
-                if result.status == "selected" and result.item:
-                    return result.item.data
+                return read_listbox_items(
+                    args,
+                    title="Select Domain",
+                    prompt="Select domain: ",
+                    entries=entries,
+                )
 
     except Exception:
         echo_traceback("Error listing domains")
@@ -171,18 +169,24 @@ def _settings(args: Any, pool: Any, current_user: str) -> None:
     echo("")
     heading("Settings")
 
-    choice = inputchoice(
+    echo(_settings_help())
+    choice = read_line_menu(
+        args,
         "Choose action: ",
-        "gpxq",
+        (
+            MenuOption("g", "Generate Postfix config", aliases=("generate",)),
+            MenuOption("p", "Show Postfix config path", aliases=("path",)),
+            MenuOption("x", "Back", aliases=("back", "q", "quit", "exit")),
+        ),
         default="g",
-        help=_settings_help,
+        help=_settings_help(),
     )
 
-    if choice == "G":
+    if choice.key == "g":
         _generate_postfix_config(args, pool, current_user)
-    elif choice == "P":
+    elif choice.key == "p":
         _show_config_path()
-    elif choice == "X":
+    elif choice.key == "x":
         return
 
 
@@ -207,19 +211,27 @@ def run(args: Any, moniker: str, pool: Optional[Any] = None, **kwargs) -> int:
             echo("Manage email addresses for domains")
             echo("")
 
-            choice = inputchoice(
+            echo(_help())
+            choice = read_line_menu(
+                args,
                 "Choose action: ",
-                "dasrq",
+                (
+                    MenuOption("d", "Manage domains", aliases=("domains",)),
+                    MenuOption("a", "Manage addresses", aliases=("addresses",)),
+                    MenuOption("s", "Settings", aliases=("settings",)),
+                    MenuOption("r", "Reload Postfix", aliases=("reload",)),
+                    MenuOption("q", "Quit", aliases=("quit", "exit")),
+                ),
                 default="d",
-                help=_help,
+                help=_help(),
             )
 
-            if choice in ("Q",):
+            if choice.key == "q":
                 echo("Goodbye!")
                 return 0
-            elif choice == "D":
+            elif choice.key == "d":
                 address_domain.run(args, moniker, pool=pool, **kwargs)
-            elif choice == "A":
+            elif choice.key == "a":
                 domain = _select_domain(args, pool)
                 if domain:
                     address.run(
@@ -230,9 +242,9 @@ def run(args: Any, moniker: str, pool: Optional[Any] = None, **kwargs) -> int:
                         domain_name=domain["name"],
                         **kwargs,
                     )
-            elif choice == "S":
+            elif choice.key == "s":
                 _settings(args, pool, current_user)
-            elif choice == "R":
+            elif choice.key == "r":
                 _reload_postfix()
 
     finally:

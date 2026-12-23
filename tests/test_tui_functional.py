@@ -10,6 +10,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from postoffice.tui import address_manager, address_domain, address, projects
+from bbsengine6.menu_next import Choice
 
 
 def _plain_help_text(text):
@@ -65,8 +66,8 @@ class TestAddressManager(unittest.TestCase):
             with patch.object(address_manager, "database") as mock_db:
                 mock_db.getpool.return_value = mock_pool
 
-                with patch.object(address_manager, "inputchoice") as mock_choice:
-                    mock_choice.return_value = "Q"
+                with patch.object(address_manager, "read_line_menu") as mock_choice:
+                    mock_choice.return_value = Choice("q")
 
                     address_manager.run(self.mock_args, "testuser")
 
@@ -79,35 +80,14 @@ class TestAddressManager(unittest.TestCase):
         with patch.object(address_manager, "echo"):
             with patch.object(address_manager, "database") as mock_db:
                 mock_db.getpool.return_value = mock_pool
-                mock_db.connect.return_value.__enter__ = MagicMock(
-                    return_value=MagicMock()
-                )
-                mock_db.connect.return_value.__exit__ = MagicMock(return_value=False)
-                mock_db.connect.return_value.cursor.return_value.__enter__ = MagicMock()
-                mock_db.connect.return_value.cursor.return_value.__exit__ = MagicMock()
-                mock_db.connect.return_value.cursor.return_value.fetchall.return_value = []
-
-                with patch.object(address_manager, "inputchoice") as mock_choice:
+                with patch.object(
+                    address_manager,
+                    "read_line_menu",
+                    side_effect=[Choice("d"), Choice("q")],
+                ):
                     with patch.object(address_manager, "address_domain") as mock_ad:
-                        with patch.object(address_manager, "Listbox") as mock_lb:
-                            mock_result = MagicMock()
-                            mock_result.status = "selected"
-                            mock_result.item = MagicMock()
-                            mock_result.item.data = {
-                                "id": 1,
-                                "name": "test.com",
-                                "enabled": True,
-                            }
-                            mock_lb.return_value.run.return_value = mock_result
-
-                            choice_sequence = ["D", "Q"]
-                            mock_choice.side_effect = lambda *args, **kwargs: (
-                                choice_sequence.pop(0)
-                            )
-
-                            address_manager.run(self.mock_args, "testuser")
-
-                            mock_ad.run.assert_called_once()
+                        address_manager.run(self.mock_args, "testuser")
+                        mock_ad.run.assert_called_once()
 
 
 class TestAddressDomain(unittest.TestCase):
