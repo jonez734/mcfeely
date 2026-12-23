@@ -1,8 +1,8 @@
-# IMAP Daemon Integration with Password Management System
+# Postoffice IMAP Integration with Password Management
 
 ## Overview
 
-The mistermcfeely password management system has been fully integrated with the IMAP daemon. This allows IMAP connections to use:
+Postoffice integrates its IMAP client with the member password system. Interactive Cyrus sessions authenticate as the BBS member so Cyrus ACLs enforce access. This guide describes the existing credential fallback:
 
 1. **Direct configuration** (args.imaphost/imapuser/imappassword) - highest priority
 2. **Password management system** - fallback for member-specific passwords
@@ -367,4 +367,3 @@ Potential improvements:
 3. **Credential Caching** - TTL cache to reduce lookups
 4. **Audit Logging** - Log all connection attempts
 5. **Metrics** - Track password system usage
-

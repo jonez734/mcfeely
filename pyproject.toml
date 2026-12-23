@@ -5,16 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "postoffice"
 dynamic = ["version"]
-description = "Mister Mcfeely's Post Office - email management for bbsengine6"
+description = "Postoffice IMAP client and shared mailbox tools for bbsengine6"
 requires-python = ">=3.9,<3.15"
 dependencies = [
-    "bbsengine6",
+    "bbsengine6>=0.5.1.dev20261218164342",
     "cryptography>=41.0.0",
     "passlib>=1.7.4",
 ]
 
 [tool.setuptools]
-packages = ["postoffice"]
 script-files = [
     "bin/postoffice",
 ]
@@ -22,8 +21,10 @@ script-files = [
 [tool.setuptools.package-data]
 postoffice = ["sql/*.sql", "sql/objects.json"]
 
-[tool.setuptools.package-dir]
-"postoffice" = "src/postoffice"
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["postoffice*"]
+namespaces = false
 
 [tool.setuptools.dynamic]
 version = { attr = "postoffice._version.__version__" }
@@ -31,15 +32,4 @@ version = { attr = "postoffice._version.__version__" }
 [tool.pytest.ini_options]
 markers = [
     "integration: tests that require external services (e.g., IMAP server)",
-]
-collect_ignore = [
-    "tests/imap_test_admin.py",
-    "tests/imap_test_create_folder.py",
-    "tests/imap_test_create_mailbox_with_acl.py",
-    "tests/imap_test_delete_mailbox.py",
-    "tests/imap_test_list_mailboxes.py",
-    "tests/imap_test_list_messages.py",
-    "tests/imap_test_login.py",
-    "tests/imap_test_send.py",
-    "tests/testimap.py",
 ]

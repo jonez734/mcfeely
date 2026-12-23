@@ -53,10 +53,10 @@ def _parse_accept_self_signed(params: dict[str, str]) -> bool:
     """Resolve the accept_self_signed flag from a parsed DSN dict.
 
     Accepts ``accept_self_signed=true|false`` (preferred) or
-    ``insecure=true|false`` as an alias. Defaults to ``True`` so
-    self-signed local Cyrus certs work out of the box.
+    ``insecure=true|false`` as a legacy alias. Defaults to ``False``; use a
+    CA file or path to trust private Cyrus certificates.
     """
-    raw = params.get("accept_self_signed", params.get("insecure", "true"))
+    raw = params.get("accept_self_signed", params.get("insecure", "false"))
     return str(raw).lower() == "true"
 
 
@@ -69,9 +69,8 @@ def _load_mailboxes_from_env() -> list:
     Single mailbox shorthand:
         POSTOFFICE_MAILBOX=host=imap.example.com user=admin password=secret
 
-    ``accept_self_signed`` (alias: ``insecure``) defaults to ``true`` so
-    self-signed local Cyrus certs work without extra flags. Set to
-    ``false`` per mailbox to require strict CA verification.
+    ``accept_self_signed`` (legacy alias: ``insecure``) defaults to
+    ``false``. Prefer ``cafile``/``capath`` for private Cyrus CAs.
     """
     mailboxes = []
 
@@ -89,6 +88,9 @@ def _load_mailboxes_from_env() -> list:
                     "use_ssl": params.get("ssl", params.get("use_ssl", "true")).lower() == "true",
                     "port": int(params["port"]) if "port" in params else None,
                     "accept_self_signed": _parse_accept_self_signed(params),
+                    "starttls": params.get("starttls", "true").lower() == "true",
+                    "cafile": params.get("cafile"),
+                    "capath": params.get("capath"),
                 })
 
     single_dsn = os.environ.get("POSTOFFICE_MAILBOX", "")
@@ -102,6 +104,9 @@ def _load_mailboxes_from_env() -> list:
             "use_ssl": params.get("ssl", params.get("use_ssl", "true")).lower() == "true",
             "port": int(params["port"]) if "port" in params else None,
             "accept_self_signed": _parse_accept_self_signed(params),
+            "starttls": params.get("starttls", "true").lower() == "true",
+            "cafile": params.get("cafile"),
+            "capath": params.get("capath"),
         })
 
     return mailboxes

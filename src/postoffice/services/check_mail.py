@@ -24,6 +24,10 @@ async def check_mail(
             "errors": [str, ...],
         }
     """
+    if config is None:
+        from ..config import get_postoffice_config, load_config
+
+        config = get_postoffice_config(load_config())
     mailboxes: List[MailboxConfig] = load_mailboxes(config)
     result: Dict[str, Any] = {
         "success": False,
@@ -41,5 +45,7 @@ async def check_mail(
         except Exception as e:
             result["errors"].append(f"{mb.host}: {e}")
             logger.error(f"check_mail[{mb.host}]: {e}")
-    result["success"] = True
+    result["success"] = result["mailboxes_checked"] > 0 and not result["errors"]
+    if not mailboxes:
+        result["errors"].append("No IMAP mailboxes are configured")
     return result

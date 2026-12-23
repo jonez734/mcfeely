@@ -1,5 +1,9 @@
-# MCFEELY_AUTH_SETUP.md
-# Setup guide for postoffice-authd SASL authentication daemon
+# Postoffice Authentication Setup (Legacy SASL Daemon)
+
+> **Legacy reference:** This guide describes the retired `postoffice-authd`
+> design. The currently shipped Cyrus configuration uses the PAM integration
+> in `etc-postoffice/imapd.conf`. Do not install the legacy daemon steps below
+> as a current Postoffice deployment procedure.
 
 ## Overview
 
@@ -56,7 +60,7 @@ make install-sysusers
 # Create runtime directories
 make install-tmpfiles
 
-# Create venv and install mistermcfeely wheel
+# Create venv and install the Postoffice wheel
 make install-venv
 
 # Install systemd unit

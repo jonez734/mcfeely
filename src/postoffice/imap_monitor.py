@@ -183,34 +183,35 @@ class IMAPMonitor:
         with self.lock:
             state.last_poll_time = time.time()
 
-    def _connect_imap(self) -> Optional[imaplib.IMAP4_SSL]:
+    def _connect_imap(self) -> Optional[imaplib.IMAP4]:
         """
         Connect to Cyrus IMAP server using postoffice database credentials.
 
-        Uses imap_lib to connect and returns connected IMAP4_SSL object.
+        Uses imap_lib to connect and returns a TLS-protected IMAP4 object.
         Gracefully returns None if connection fails (daemon continues polling).
 
-        Honors ``args.accept_self_signed`` (default True) so self-signed
-        local Cyrus certs work without per-process flags.
+        Honors ``args.accept_self_signed`` only as an explicit development
+        override; certificate verification is enabled by default.
 
         Returns:
-            Connected imaplib.IMAP4_SSL object, or None on error
+            Connected imaplib.IMAP4 object, or None on error
         """
         return imap_lib.connect_cyrus(
             self.args,
             readonly=True,
             timeout=10,
-            accept_self_signed=getattr(self.args, "accept_self_signed", True),
+            accept_self_signed=getattr(self.args, "accept_self_signed", False),
         )
 
-    def _check_mailbox(self, imap_conn: imaplib.IMAP4_SSL, mailbox_name: str) -> None:
+    def _check_mailbox(self, imap_conn: imaplib.IMAP4, mailbox_name: str) -> None:
         """Check mailbox for new messages, flag changes, deletions."""
         try:
             # Select mailbox
-            status, response = imap_conn.select(mailbox_name, readonly=True)
-            if status != "OK":
+            if not imap_lib.select_mailbox(
+                imap_conn, mailbox_name, readonly=True
+            ):
                 io.echo(
-                    f"imap_monitor: Failed to select {mailbox_name}: {response}",
+                    f"imap_monitor: Failed to select {mailbox_name}",
                     level="error",
                 )
                 return
@@ -248,7 +249,7 @@ class IMAPMonitor:
             io.echo(f"imap_monitor._check_mailbox[{mailbox_name}]: {e}", level="error")
 
     def _handle_new_message(
-        self, imap_conn: imaplib.IMAP4_SSL, mailbox_name: str, uid: int
+        self, imap_conn: imaplib.IMAP4, mailbox_name: str, uid: int
     ) -> None:
         """
         Handle newly detected message.
@@ -303,7 +304,7 @@ class IMAPMonitor:
             io.echo(f"imap_monitor._handle_new_message: {e}", level="error")
 
     def _handle_flag_changes(
-        self, imap_conn: imaplib.IMAP4_SSL, mailbox_name: str, uid: int
+        self, imap_conn: imaplib.IMAP4, mailbox_name: str, uid: int
     ) -> None:
         """
         Detect and handle flag changes on existing message.

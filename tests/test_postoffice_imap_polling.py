@@ -24,7 +24,7 @@ class TestIMAPCountUnseen(unittest.TestCase):
         mb = MailboxConfig(host="imap.test.com", username="user", password="pass", use_ssl=True)
 
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b"1 2 3"])
+        mock_conn.uid.return_value = ("OK", [b"1 2 3"])
 
         with patch("postoffice.services.postoffice_client.connect", return_value=mock_conn):
             count = count_unseen(mb)
@@ -38,61 +38,67 @@ class TestIMAPCountUnseen(unittest.TestCase):
         mb = MailboxConfig(host="imap.test.com", username="user", password="pass", use_ssl=False, port=143)
 
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b""])
+        mock_conn.uid.return_value = ("OK", [b""])
 
         with patch("postoffice.services.postoffice_client.connect", return_value=mock_conn):
             count = count_unseen(mb)
         self.assertEqual(count, 0)
 
-    def test_count_unseen_handles_connection_error(self):
-        """Test count_unseen handles connection error."""
+    def test_count_unseen_propagates_connection_error(self):
+        """Connection errors remain distinguishable from an empty mailbox."""
         from postoffice.services import MailboxConfig
         from postoffice.services.postoffice_client import count_unseen
 
         mb = MailboxConfig(host="invalid.test.com", username="user", password="pass")
 
         with patch("postoffice.services.postoffice_client.connect", side_effect=Exception("Connection refused")):
-            count = count_unseen(mb)
-        self.assertEqual(count, 0)
+            with self.assertRaisesRegex(Exception, "Connection refused"):
+                count_unseen(mb)
 
 
 @pytest.mark.integration
 class TestFetchEnvelopes(unittest.TestCase):
-    """Test fetch_envelopes service function."""
+    """Test bounded raw-message preview fetches by UID."""
 
     def test_fetch_envelopes_returns_envelopes_and_ids(self):
         """Test fetch_envelopes returns (envelopes, message_ids) tuple."""
         from postoffice.services.postoffice_client import fetch_envelopes
 
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b"1 2 3 4 5"])
-        mock_conn.fetch.return_value = ("OK", [(b"1 (ENVELOPE (...)", b"ENVELOPE_DATA")])
-
-        envelopes, message_ids = fetch_envelopes(mock_conn, limit=5)
+        mock_conn.uid.return_value = ("OK", [b"1 2 3 4 5"])
+        with patch(
+            "postoffice.services.postoffice_client.imap_lib.get_message_source",
+            side_effect=[b"raw1", b"raw2", b"raw3", b"raw4", b"raw5"],
+        ):
+            envelopes, message_ids = fetch_envelopes(mock_conn, limit=5)
         self.assertEqual(len(envelopes), 5)
         self.assertEqual(len(message_ids), 5)
-        # By position: the i-th envelope came from the i-th id.
-        self.assertEqual(message_ids[0], b"1")
-        self.assertEqual(message_ids[-1], b"5")
+        self.assertEqual(message_ids, [1, 2, 3, 4, 5])
+        mock_conn.uid.assert_called_once_with(
+            "SEARCH", "CHARSET", "US-ASCII", "UNSEEN"
+        )
 
     def test_fetch_envelopes_limits_to_n(self):
         """Test fetch_envelopes limits to N messages."""
         from postoffice.services.postoffice_client import fetch_envelopes
 
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b"1 2 3 4 5 6 7 8 9 10"])
-        mock_conn.fetch.return_value = ("OK", [(b"1 (ENVELOPE (...)", b"ENVELOPE_DATA")])
-
-        envelopes, message_ids = fetch_envelopes(mock_conn, limit=5)
+        mock_conn.uid.return_value = ("OK", [b"1 2 3 4 5 6 7 8 9 10"])
+        with patch(
+            "postoffice.services.postoffice_client.imap_lib.get_message_source",
+            return_value=b"raw",
+        ) as fetch_source:
+            envelopes, message_ids = fetch_envelopes(mock_conn, limit=5)
         self.assertEqual(len(envelopes), 5)
         self.assertEqual(len(message_ids), 5)
+        self.assertEqual(fetch_source.call_count, 5)
 
     def test_fetch_envelopes_handles_no_messages(self):
         """Test fetch_envelopes with no UNSEEN messages."""
         from postoffice.services.postoffice_client import fetch_envelopes
 
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b""])
+        mock_conn.uid.return_value = ("OK", [b""])
 
         envelopes, message_ids = fetch_envelopes(mock_conn, limit=5)
         self.assertEqual(envelopes, [])
@@ -106,15 +112,14 @@ class TestFetchEnvelopes(unittest.TestCase):
         from postoffice.services.postoffice_client import fetch_envelopes
 
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b"1 2"])
-        mock_conn.fetch.side_effect = [
-            ("OK", [(b"1 (ENVELOPE (...)", b"DATA1")]),
-            ("NO", [b""]),
-        ]
-
-        envelopes, message_ids = fetch_envelopes(mock_conn, limit=5)
+        mock_conn.uid.return_value = ("OK", [b"1 2"])
+        with patch(
+            "postoffice.services.postoffice_client.imap_lib.get_message_source",
+            side_effect=[b"DATA1", None],
+        ):
+            envelopes, message_ids = fetch_envelopes(mock_conn, limit=5)
         self.assertEqual(len(envelopes), 1)
-        self.assertEqual(message_ids, [b"1"])
+        self.assertEqual(message_ids, [1])
 
 
 @pytest.mark.integration
@@ -204,8 +209,8 @@ class TestNotifyNewMessages(unittest.TestCase):
         from postoffice.services.message import notify_new_messages
 
         envelopes = [b"from a", b"from b"]
-        with patch("postoffice.services.message.message_send") as mock_send:
-            sent = notify_new_messages(envelopes)
+        with patch("postoffice.services.message.message_send", return_value=123) as mock_send:
+            sent = notify_new_messages(envelopes, recipients=["alice"])
         self.assertEqual(sent, 2)
         self.assertEqual(mock_send.call_count, 2)
 
@@ -213,12 +218,18 @@ class TestNotifyNewMessages(unittest.TestCase):
         """Test notify_new_messages uses postoffice as sender_moniker."""
         from postoffice.services.message import notify_new_messages
 
-        with patch("postoffice.services.message.message_send") as mock_send:
-            notify_new_messages([b"x"])
+        with patch("postoffice.services.message.message_send", return_value=123) as mock_send:
+            notify_new_messages([b"x"], recipients=["alice"])
         call_kwargs = mock_send.call_args.kwargs
         self.assertEqual(call_kwargs["sender_moniker"], "postoffice")
         self.assertEqual(call_kwargs["notification_type"], "postoffice.email")
-        self.assertEqual(call_kwargs["recipients"], ["@everyone"])
+        self.assertEqual(call_kwargs["recipients"], ["alice"])
+
+    def test_failed_or_non_persisted_send_is_not_counted(self):
+        from postoffice.services.message import notify_new_messages
+
+        with patch("postoffice.services.message.message_send", return_value=0):
+            self.assertEqual(notify_new_messages([b"x"], recipients=["alice"]), 0)
 
 
 @pytest.mark.integration
@@ -226,9 +237,7 @@ class TestMailboxConfigRecipients(unittest.TestCase):
     """MailboxConfig.recipients: per-mailbox notification targeting."""
 
     def test_recipients_default_is_none(self):
-        """MailboxConfig without an explicit recipients list keeps
-        ``recipients=None`` so the poller falls back to ``@everyone``.
-        """
+        """An omitted recipient list disables notification safely."""
         from postoffice.services import MailboxConfig
 
         mb = MailboxConfig(host="imap.example.com", username="u", password="p")
@@ -316,54 +325,47 @@ class TestMailboxPollerRecipients(unittest.TestCase):
             recipients=["alice", "bob", "@support"],
         )
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b"1 2"])
-        mock_conn.fetch.return_value = ("OK", [(b"1 (ENVELOPE ...)", b"DATA")])
-
         with patch(
             "postoffice.services.mailbox_poller.svc_imap.connect",
             return_value=mock_conn,
+        ) as mock_connect, patch(
+            "postoffice.services.mailbox_poller.svc_imap.fetch_envelopes",
+            return_value=([b"raw1", b"raw2"], [1, 2]),
         ), patch(
             "postoffice.services.message.notify_new_messages",
+            return_value=2,
         ) as mock_notify:
             poller._check_mailbox_sync(mb)
 
         mock_notify.assert_called_once()
+        mock_connect.assert_called_once_with(mb, readonly=False)
         kwargs = mock_notify.call_args.kwargs
         self.assertEqual(kwargs["recipients"], ["alice", "bob", "@support"])
         # The ``to`` label should reflect the configured mailbox.
         self.assertIn("shared@imap.example.com/INBOX", kwargs["to"])
 
-    def test_poller_falls_back_to_everyone(self):
-        """A mailbox without recipients gets the @everyone fallback
-        passed through (None -> notify_new_messages defaults to it).
-        """
+    def test_poller_skips_mailboxes_without_explicit_recipients(self):
+        """Missing recipients must not trigger an implicit broadcast."""
         from postoffice.services import MailboxConfig
 
         poller = self._new_poller()
         mb = MailboxConfig(
             host="imap.example.com", username="u", password="p"
         )  # recipients=None
-        mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b"1"])
-        mock_conn.fetch.return_value = ("OK", [(b"1 (ENVELOPE ...)", b"DATA")])
-
         with patch(
             "postoffice.services.mailbox_poller.svc_imap.connect",
-            return_value=mock_conn,
-        ), patch(
+        ) as mock_connect, patch(
             "postoffice.services.message.notify_new_messages",
         ) as mock_notify:
             poller._check_mailbox_sync(mb)
 
-        mock_notify.assert_called_once()
-        kwargs = mock_notify.call_args.kwargs
-        self.assertIsNone(kwargs["recipients"])  # let notify_new_messages default it
+        mock_connect.assert_not_called()
+        mock_notify.assert_not_called()
 
 
 @pytest.mark.integration
 class TestMailboxPollerMarksSeen(unittest.TestCase):
-    """After notifying, the poller marks the fetched messages \\Seen
-    so the next poll doesn't re-notify the same batch."""
+    """The poller acknowledges UIDs only after all notifications persist."""
 
     def _new_poller(self):
         from postoffice.services import mailbox_poller
@@ -376,25 +378,28 @@ class TestMailboxPollerMarksSeen(unittest.TestCase):
 
         poller = self._new_poller()
         mb = MailboxConfig(
-            host="imap.example.com", username="u", password="p"
+            host="imap.example.com", username="u", password="p", recipients=["alice"]
         )
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b"1 2 3"])
-        mock_conn.fetch.return_value = ("OK", [(b"1 (ENVELOPE ...)", b"DATA")])
+        mock_conn.uid.return_value = ("OK", [b""])
 
         with patch(
             "postoffice.services.mailbox_poller.svc_imap.connect",
             return_value=mock_conn,
         ), patch(
+            "postoffice.services.mailbox_poller.svc_imap.fetch_envelopes",
+            return_value=([b"r1", b"r2", b"r3"], [1, 2, 3]),
+        ), patch(
             "postoffice.services.message.notify_new_messages",
+            return_value=3,
         ):
             poller._check_mailbox_sync(mb)
 
-        self.assertEqual(mock_conn.store.call_count, 3)
-        for call in mock_conn.store.call_args_list:
-            args, _ = call
-            self.assertEqual(args[1], "+FLAGS")
-            self.assertEqual(args[2], "\\Seen")
+        store_calls = [call for call in mock_conn.uid.call_args_list if call.args[0] == "STORE"]
+        self.assertEqual(len(store_calls), 3)
+        self.assertEqual([call.args[1] for call in store_calls], ["1", "2", "3"])
+        self.assertTrue(all(call.args[2] == "+FLAGS.SILENT" for call in store_calls))
+        self.assertTrue(all(call.args[3] == "(\\Seen)" for call in store_calls))
 
     def test_no_store_when_no_messages(self):
         """An empty mailbox produces no STORE calls (no work to ack)."""
@@ -402,21 +407,23 @@ class TestMailboxPollerMarksSeen(unittest.TestCase):
 
         poller = self._new_poller()
         mb = MailboxConfig(
-            host="imap.example.com", username="u", password="p"
+            host="imap.example.com", username="u", password="p", recipients=["alice"]
         )
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b""])
 
         with patch(
             "postoffice.services.mailbox_poller.svc_imap.connect",
             return_value=mock_conn,
+        ), patch(
+            "postoffice.services.mailbox_poller.svc_imap.fetch_envelopes",
+            return_value=([], []),
         ), patch(
             "postoffice.services.message.notify_new_messages",
         ) as mock_notify:
             poller._check_mailbox_sync(mb)
 
         mock_notify.assert_not_called()
-        mock_conn.store.assert_not_called()
+        self.assertFalse(any(call.args[0] == "STORE" for call in mock_conn.uid.call_args_list))
 
     def test_store_failure_does_not_abort_others(self):
         """A STORE failure on one id is logged and the loop continues
@@ -426,25 +433,53 @@ class TestMailboxPollerMarksSeen(unittest.TestCase):
 
         poller = self._new_poller()
         mb = MailboxConfig(
-            host="imap.example.com", username="u", password="p"
+            host="imap.example.com", username="u", password="p", recipients=["alice"]
         )
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b"1 2 3"])
-        mock_conn.fetch.return_value = ("OK", [(b"1 (ENVELOPE ...)", b"DATA")])
-
-        # Fail on the second STORE; first and third succeed.
-        responses = [None, Exception("STORE failed"), None]
-        mock_conn.store.side_effect = responses
+        mock_conn.uid.side_effect = [
+            ("OK", [b""]),
+            ("OK", [b""]),
+            Exception("STORE failed"),
+            ("OK", [b""]),
+        ]
 
         with patch(
             "postoffice.services.mailbox_poller.svc_imap.connect",
             return_value=mock_conn,
         ), patch(
+            "postoffice.services.mailbox_poller.svc_imap.fetch_envelopes",
+            return_value=([b"r1", b"r2", b"r3"], [1, 2, 3]),
+        ), patch(
             "postoffice.services.message.notify_new_messages",
+            return_value=3,
         ):
             poller._check_mailbox_sync(mb)
 
-        self.assertEqual(mock_conn.store.call_count, 3)
+        self.assertEqual(
+            len([call for call in mock_conn.uid.call_args_list if call.args[0] == "STORE"]),
+            3,
+        )
+
+    def test_partial_notification_failure_leaves_messages_unseen(self):
+        from postoffice.services import MailboxConfig
+
+        poller = self._new_poller()
+        mb = MailboxConfig(
+            host="imap.example.com", username="u", password="p", recipients=["alice"]
+        )
+        mock_conn = MagicMock()
+        with patch(
+            "postoffice.services.mailbox_poller.svc_imap.connect",
+            return_value=mock_conn,
+        ), patch(
+            "postoffice.services.mailbox_poller.svc_imap.fetch_envelopes",
+            return_value=([b"r1", b"r2"], [1, 2]),
+        ), patch(
+            "postoffice.services.message.notify_new_messages",
+            return_value=1,
+        ):
+            poller._check_mailbox_sync(mb)
+        self.assertFalse(any(call.args[0] == "STORE" for call in mock_conn.uid.call_args_list))
 
 
 def run_tests():

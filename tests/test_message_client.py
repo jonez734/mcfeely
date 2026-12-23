@@ -3,6 +3,7 @@
 # Tests flag obfuscation, event configuration, routing, and event message rendering
 
 import unittest
+import re
 from unittest.mock import Mock, patch, MagicMock
 import sys
 import os
@@ -773,7 +774,7 @@ class TestNotificationConfigQueries(unittest.TestCase):
                 "expected a mailbox_member query in the fallback path",
             )
             self.assertTrue(
-                any("postoffice.mailbox\"" in q or "postoffice.mailbox " in q or q.strip().endswith("FROM postoffice.mailbox\nWHERE mailbox_name = %s") for q in queries),
+                any(re.search(r"FROM\s+postoffice\.mailbox\b", q) for q in queries),
                 "expected a postoffice.mailbox fallback query",
             )
 

@@ -246,7 +246,7 @@ def verify_imap_login_fails(host, port, user, wrong_password):
 
 ### Phase 6: Documentation Updates
 
-#### 6.1 Update `specs/MCFEELY_CYRUS_IMAP.md`
+#### 6.1 Update `handbook/specs/POSTOFFICE_CYRUS_IMAP.md`
 - Add section: "Authentication Architecture"
 - Document postoffice-authd daemon
 - Document migration path from PAM
@@ -256,7 +256,7 @@ def verify_imap_login_fails(host, port, user, wrong_password):
 - Document dual-storage approach
 - Add migration guide
 
-#### 6.3 Create `config/MCFEELY_AUTH_SETUP.md`
+#### 6.3 Create `docs/POSTOFFICE_AUTH_SETUP.md`
 - Installation guide for postoffice-authd
 - Configuration reference
 - Troubleshooting guide
@@ -275,7 +275,7 @@ def verify_imap_login_fails(host, port, user, wrong_password):
 | `src/mcfeely_authd/protocol.py` | authdaemon protocol |
 | `etc-postoffice/mcfeely-authd.conf` | Daemon config |
 | `tests/test_email_auth_integration.py` | Integration tests |
-| `config/MCFEELY_AUTH_SETUP.md` | Setup documentation |
+| `docs/POSTOFFICE_AUTH_SETUP.md` | Setup documentation |
 
 ### Modified Files
 | File | Change |
@@ -286,7 +286,7 @@ def verify_imap_login_fails(host, port, user, wrong_password):
 | `etc-postoffice/saslauthd.conf` | Switch to authdaemond |
 | `etc-postoffice/imapd.conf` | Comment previous config |
 | `etc-postoffice/pam.d-imap` | PAM fallback config |
-| `specs/MCFEELY_CYRUS_IMAP.md` | Document new architecture |
+| `handbook/specs/POSTOFFICE_CYRUS_IMAP.md` | Document new architecture |
 | `specs/PASSWORD_SYSTEMS_SUMMARY.md` | Add SASL password section |
 | `Makefile` | Add postoffice-authd targets |
 

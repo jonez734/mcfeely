@@ -1,8 +1,8 @@
-# Mistermcfeely Project Structure & User/Credential Management Analysis
+# Postoffice Project Structure & User/Credential Management Analysis
 
 ## Executive Summary
 
-**Mistermcfeely** (named after the postman from Mr. Rogers' Neighborhood) is an IMAP postoffice system for managing shared Cyrus mailboxes with real-time NotifyD integration for event-driven workflows. The project integrates with **bbsengine6** core systems and uses PostgreSQL for data persistence.
+**Postoffice** is the IMAP package in the `mistermcfeely` project repository. It manages member access to Cyrus shared mailboxes and integrates with **bbsengine6** and PostgreSQL. This analysis predates the current client; see `handbook/specs/POSTOFFICE_CYRUS_IMAP.md` for current behavior.
 
 **Current Status (as of May 20, 2026):**
 - 93 tests passing (100% pass rate)
@@ -97,7 +97,7 @@ Other bbsengine6 systems consume: email, chat, in-app, webhooks, etc.
 
 ### Account Model
 
-Mistermcfeely uses **bbsengine6's member system** as the user/account model:
+Postoffice uses **bbsengine6's member system** as the user/account model:
 
 **Primary User Reference:**
 - `engine.__member` table (from bbsengine6)
@@ -105,7 +105,7 @@ Mistermcfeely uses **bbsengine6's member system** as the user/account model:
 
 ### Account Association Pattern
 
-Users connect to mistermcfeely through **multiple relation types**:
+Users connect to Postoffice through **multiple relation types**:
 
 #### A. Mailbox Ownership (`postoffice.__address`)
 ```sql
@@ -251,7 +251,7 @@ imap.login(username, password)
 
 **Credential Source:** 
 - Passed from bbsengine6 session/configuration
-- NOT stored in mistermcfeely database
+- NOT stored in the Postoffice database
 - Used only for daemon IMAP polling thread
 
 #### 2. Mailbox-Specific Passwords (for shared mailbox access)
@@ -319,7 +319,7 @@ address TEXT PRIMARY KEY              -- e.g., "shared/support@machine1.example.
 maillocation TEXT NOT NULL            -- Maildir location, e.g., "maildir:~jam"
 enabled BOOLEAN DEFAULT 't'           -- Enable/disable mailbox
 ```
-**Purpose:** Defines shared mailboxes managed by mistermcfeely
+**Purpose:** Defines shared mailboxes managed by Postoffice
 
 #### `postoffice.mailbox_password` - User-Mailbox Credentials
 ```sql

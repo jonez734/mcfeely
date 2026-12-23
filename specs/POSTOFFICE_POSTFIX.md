@@ -1,13 +1,18 @@
-# MCFeely Postfix Configuration Specification
+# Postoffice Postfix Configuration Specification
+
+> **Reference examples, not a Postoffice deployment procedure.** These notes
+> cover MTA delivery, not the interactive Cyrus IMAP client. Validate each
+> Postfix/Cyrus setting with the operator's installed versions; Dovecot is not
+> part of the current Cyrus-first Postoffice client.
 
 This document is referenced by:
-- [MCFEELY_DESIGN.md](../MCFEELY_DESIGN.md)
-- [MCFEELY_CYRUS_IMAP.md](../MCFEELY_CYRUS_IMAP.md)
-- [MCFEELY_DOVECOT.md](../MCFEELY_DOVECOT.md)
+- [POSTOFFICE_DESIGN.md](POSTOFFICE_DESIGN.md)
+- [POSTOFFICE_CYRUS_IMAP.md](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md)
+- Dovecot is not part of the current Cyrus-first implementation.
 
 ## Overview
 
-This document specifies Postfix MTA configuration for integration with either Cyrus IMAPd or Dovecot for MCFeely shared mailbox handling.
+This document records Postfix MTA configuration notes for Postoffice and Cyrus shared mailboxes.
 
 ## Architecture
 

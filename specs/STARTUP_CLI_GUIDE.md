@@ -2,7 +2,7 @@
 
 ## Overview
 
-The `postoffice-startup` command-line interface provides easy setup and management of the mistermcfeely password encryption system.
+The Postoffice startup command-line interface provides setup and management of Postoffice password encryption.
 
 ## Installation
 
@@ -10,7 +10,7 @@ The startup CLI is automatically available after installation:
 
 ```bash
 # From bash wrapper (recommended)
-./bin/postoffice-startup --help
+python -m postoffice --help
 
 # Or directly via Python
 python -m postoffice.startup --help
@@ -23,7 +23,7 @@ python -m postoffice.startup --help
 Verify that encryption key is properly configured.
 
 ```bash
-python -m postoffice.startup --check
+python -m postoffice startup-check
 ```
 
 **Output Examples:**
@@ -66,7 +66,7 @@ To set up encryption key, choose one method:
    chmod 600 ~/.postoffice/password.key
 
 After setup, verify with:
-   python -m postoffice.startup --check
+   python -m postoffice startup-check
 ```
 
 ### 2. Generate Key (`--generate`)
@@ -74,7 +74,7 @@ After setup, verify with:
 Create a new random encryption key.
 
 ```bash
-python -m postoffice.startup --generate
+python -m postoffice startup-generate
 ```
 
 **Output:**
@@ -97,10 +97,10 @@ sudo chmod 600 /etc/postoffice/password.key
 **Usage:**
 ```bash
 # Generate and copy to clipboard (macOS)
-python -m postoffice.startup --generate | grep "^[A-Za-z0-9+/=" | pbcopy
+python -m postoffice startup-generate | grep "^[A-Za-z0-9+/=" | pbcopy
 
 # Generate and use in environment
-export POSTOFFICE_PASSWORD_KEY=$(python -m postoffice.startup --generate | grep "^[A-Za-z0-9+/=")
+export POSTOFFICE_PASSWORD_KEY=$(python -m postoffice startup-generate | grep "^[A-Za-z0-9+/=")
 ```
 
 ### 3. Install Key (`--install`)
@@ -108,7 +108,7 @@ export POSTOFFICE_PASSWORD_KEY=$(python -m postoffice.startup --generate | grep 
 Install encryption key to system location with proper permissions.
 
 ```bash
-python -m postoffice.startup --install
+python -m postoffice startup-install
 ```
 
 **What it does:**
@@ -153,7 +153,7 @@ python -m postoffice.startup --init
 ```
 ✓ Encryption key valid (32 bytes)
 ✓ Password system initialized: cipher=aes256gcm, storage=postgresql
-✓ mistermcfeely startup complete
+✓ Postoffice startup complete
 ```
 
 ### 5. Verbose Output (`--verbose` or `-v`)
@@ -171,7 +171,7 @@ $ python -m postoffice.startup --init -v
 Initializing password management system...
 ✓ Encryption key valid (32 bytes)
 ✓ Password system initialized: cipher=aes256gcm, storage=postgresql
-✓ mistermcfeely startup complete
+✓ Postoffice startup complete
 ```
 
 ## Setup Methods
@@ -271,15 +271,10 @@ sudo ls -la /etc/postoffice/password.key
 - Affects entire system
 - Need to manage backups
 
-### Method 4: With Systemd Service
+### System service integration
 
-**Create service file:**
-```bash
-sudo mkdir -p /etc/systemd/system/mistermcfeely.service.d
-```
-
-**Create environment file:**
-```bash
-sudo tee /etc/systemd/system/mistermcfeely.service.d/env.conf << 'EOF'
-[Service]
-EnvironmentFile=/etc/postoffice/password.key
+The current Postoffice package provides an interactive client; it does not
+install a Postoffice systemd service. Do not configure the raw key file as an
+`EnvironmentFile`—it contains key material, not `NAME=value` entries. Use the
+protected `/etc/postoffice/password.key` file or explicitly set
+`POSTOFFICE_PASSWORD_KEY` in a future service unit.

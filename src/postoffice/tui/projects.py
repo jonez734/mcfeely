@@ -7,6 +7,7 @@ from bbsengine6.io import echo, inputstring, inputchoice
 from bbsengine6.io.echo import echo_traceback
 from bbsengine6.util import heading
 from bbsengine6 import database
+from ..dates import format_datestamp
 
 
 DEFAULT_DOMAIN = "projects.zoidtechnologies.com"
@@ -240,8 +241,14 @@ def _info_address(args: Any, pool: Any) -> None:
                     "{green}enabled{/all}" if row["enabled"] else "{red}disabled{/all}"
                 )
                 echo(f"Status:      {status}")
-                echo(f"Created:    {row['datecreated']} by {row['createdby']}")
-                echo(f"Updated:    {row['dateupdated']} by {row['updatedby']}")
+                echo(
+                    f"Created:    {format_datestamp(row['datecreated']) or 'unknown'} "
+                    f"by {row['createdby']}"
+                )
+                echo(
+                    f"Updated:    {format_datestamp(row['dateupdated']) or 'unknown'} "
+                    f"by {row['updatedby']}"
+                )
                 echo(f"ID:         {row['id']}")
 
     except Exception:

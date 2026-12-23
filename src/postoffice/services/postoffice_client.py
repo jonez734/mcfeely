@@ -5,79 +5,113 @@
 # with imaplib specifics directly.
 
 import imaplib
-import ssl
+import hashlib
+import logging
+import re
+from contextlib import contextmanager
 from email.parser import BytesParser
 from email.policy import default
 from typing import Any, Dict, List, Optional, Tuple
 
-from bbsengine6 import io
-
+from .. import imap_lib
 from .. import message_client
 from .config import MailboxConfig
 
-_insecure_warned = False
+logger = logging.getLogger(__name__)
 
 
-def _warn_insecure_once(host: str) -> None:
-    """Emit the DEV-only warning the first time we build an unverified context."""
-    global _insecure_warned
-    if _insecure_warned:
-        return
-    _insecure_warned = True
-    io.echo(
-        f"WARNING: TLS certificate verification is disabled for IMAP "
-        f"connections to {host} (accept_self_signed=true). This is "
-        f"vulnerable to MITM attacks and should be turned off in production.",
-        level="warning",
-    )
-
-
-def _build_insecure_ssl_context() -> ssl.SSLContext:
-    """Build a client SSLContext that does not verify peer certificates."""
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    return ctx
-
-
-def connect(mailbox: MailboxConfig, timeout: Optional[int] = None) -> imaplib.IMAP4:
-    """Open an IMAP connection and log in. Caller is responsible for close/logout."""
-    if mailbox.use_ssl:
-        if mailbox.accept_self_signed:
-            _warn_insecure_once(mailbox.host)
-            ctx = _build_insecure_ssl_context()
-            if timeout is not None:
-                conn = imaplib.IMAP4_SSL(
-                    mailbox.host, mailbox.port, ssl_context=ctx, timeout=timeout
-                )
-            else:
-                conn = imaplib.IMAP4_SSL(mailbox.host, mailbox.port, ssl_context=ctx)
-        else:
-            if timeout is not None:
-                conn = imaplib.IMAP4_SSL(mailbox.host, mailbox.port, timeout=timeout)
-            else:
-                conn = imaplib.IMAP4_SSL(mailbox.host, mailbox.port)
+def _claim_owner_token(moniker: str, secret: Optional[str]) -> str:
+    flag = message_client.format_claim_flag(moniker, secret)
+    if flag.startswith(imap_lib.CLAIM_BY_FLAG_PREFIX):
+        return flag[len(imap_lib.CLAIM_BY_FLAG_PREFIX) :]
+    if flag.startswith("ClaimedBy"):
+        token = flag[len("ClaimedBy") :]
     else:
-        if timeout is not None:
-            conn = imaplib.IMAP4(mailbox.host, mailbox.port, timeout=timeout)
+        token = flag
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,60}", token):
+        return hashlib.sha256(moniker.encode("utf-8")).hexdigest()[:16]
+    return token
+
+
+@contextmanager
+def _claim_lock(conn: Any, mailbox_name: str, uid: int, uidvalidity: Optional[int]):
+    """Use a session advisory lock to serialize concurrent Postoffice claims."""
+    if conn is None:
+        yield
+        return
+    key = f"postoffice-claim:{mailbox_name}:{uidvalidity or 0}:{uid}"
+    cursor = conn.cursor()
+    acquired = False
+    try:
+        cursor.execute("SELECT pg_try_advisory_lock(hashtext(%s)::bigint)", (key,))
+        row = cursor.fetchone()
+        if isinstance(row, dict):
+            acquired = bool(next(iter(row.values()), False))
+        elif isinstance(row, (tuple, list)):
+            acquired = bool(row[0]) if row else False
         else:
-            conn = imaplib.IMAP4(mailbox.host, mailbox.port)
-    conn.login(mailbox.username, mailbox.password)
-    conn.select(mailbox.mailbox)
-    return conn
+            acquired = bool(row)
+        if not acquired:
+            raise imap_lib.IMAPClaimError("Another Postoffice claim is in progress")
+        yield
+    finally:
+        if acquired:
+            try:
+                cursor.execute("SELECT pg_advisory_unlock(hashtext(%s)::bigint)", (key,))
+                cursor.fetchone()
+            except Exception as exc:
+                logger.error("Could not release IMAP claim advisory lock: %s", exc)
+        try:
+            cursor.close()
+        except Exception:
+            pass
+
+def connect(
+    mailbox: MailboxConfig,
+    timeout: Optional[int] = None,
+    *,
+    readonly: bool = True,
+) -> imaplib.IMAP4:
+    """Open a verified IMAP session and select the configured mailbox."""
+    creds = {
+        "host": mailbox.host,
+        "port": mailbox.port,
+        "username": mailbox.username,
+        "password": mailbox.password,
+        "use_ssl": mailbox.use_ssl,
+        "starttls": mailbox.starttls,
+        "accept_self_signed": mailbox.accept_self_signed,
+        "cafile": mailbox.cafile,
+        "capath": mailbox.capath,
+    }
+    conn = imap_lib.connect_cyrus(creds, timeout=timeout or 10)
+    if conn is None:
+        raise ConnectionError(f"Could not authenticate to IMAP server {mailbox.host}")
+    try:
+        if not imap_lib.select_mailbox(conn, mailbox.mailbox, readonly=readonly):
+            raise ConnectionError(
+                f"Could not select mailbox {mailbox.mailbox!r}"
+            )
+        return conn
+    except Exception:
+        try:
+            conn.logout()
+        except Exception:
+            pass
+        raise
 
 
 def count_unseen(mailbox: MailboxConfig) -> int:
-    """Return the number of UNSEEN messages in mailbox, or 0 on error."""
+    """Return UNSEEN count; raise connection/protocol failures to the caller."""
     conn = None
     try:
-        conn = connect(mailbox)
-        typ, data = conn.search(None, "UNSEEN")
-        if typ != "OK" or not data or not data[0]:
+        conn = connect(mailbox, readonly=True)
+        typ, data = conn.uid("SEARCH", "CHARSET", "US-ASCII", "UNSEEN")
+        if typ != "OK":
+            raise ConnectionError(f"IMAP UID SEARCH UNSEEN failed: {data!r}")
+        if not data or not data[0]:
             return 0
         return len(data[0].split())
-    except Exception:
-        return 0
     finally:
         if conn is not None:
             try:
@@ -91,9 +125,9 @@ def count_unseen(mailbox: MailboxConfig) -> int:
 
 
 def fetch_envelopes(
-    conn: imaplib.IMAP4, limit: int = 5
+    conn: imaplib.IMAP4, limit: int = 5, max_bytes: int = 65536
 ) -> Tuple[List[bytes], List[Any]]:
-    """Fetch up to ``limit`` envelope payloads from the currently selected mailbox.
+    """Fetch bounded raw-message previews for up to ``limit`` unseen UIDs.
 
     Returns a ``(envelopes, message_ids)`` tuple. ``message_ids`` lists
     the IMAP identifiers that correspond to each envelope (in the same
@@ -106,30 +140,22 @@ def fetch_envelopes(
     bytes on a SEARCH split, but downstream ``conn.store`` also accepts
     string IDs; coercing happens at the call site.
     """
-    typ, data = conn.search(None, "UNSEEN")
+    if limit <= 0 or max_bytes <= 0:
+        return [], []
+    typ, data = conn.uid("SEARCH", "CHARSET", "US-ASCII", "UNSEEN")
     if typ != "OK" or not data or not data[0]:
         return [], []
     message_ids = data[0].split()[:limit]
     envelopes: List[bytes] = []
     fetched_ids: List[Any] = []
     for msg_id in message_ids:
-        # imaplib's stubs type SEARCH split results as ``int | bytes``,
-        # but at runtime ``data[0].split()`` always yields ``bytes`` (or
-        # ``str`` if ``unicode=True`` was passed to IMAP4). Coerce to
-        # bytes here so the downstream ``conn.fetch`` / ``conn.store``
-        # calls don't trip strict type-checkers.
-        if isinstance(msg_id, int):
-            msg_id = str(msg_id).encode("ascii")
-        elif isinstance(msg_id, str):
-            msg_id = msg_id.encode("ascii")
         try:
-            typ, msg_data = conn.fetch(msg_id, "(ENVELOPE)")
-            if typ != "OK" or not msg_data or not msg_data[0]:
+            uid = int(msg_id.decode("ascii") if isinstance(msg_id, bytes) else msg_id)
+            raw_message = imap_lib.get_message_source(conn, uid, max_bytes=max_bytes)
+            if raw_message is None:
                 continue
-            envelope = msg_data[0][1] if len(msg_data[0]) > 1 else b""
-            if envelope:
-                envelopes.append(envelope)
-                fetched_ids.append(msg_id)
+            envelopes.append(raw_message)
+            fetched_ids.append(uid)
         except Exception:
             continue
     return envelopes, fetched_ids
@@ -146,22 +172,28 @@ def extract_preview(envelope_bytes: bytes, body_limit: int = 500) -> Dict[str, s
     except Exception:
         return {"sender": "Unknown", "subject": "No Subject", "preview": ""}
 
-    sender = msg.get("From", "Unknown") or "Unknown"
-    subject = msg.get("Subject", "No Subject") or "No Subject"
+    sender = str(msg.get("From", "Unknown") or "Unknown")
+    subject = str(msg.get("Subject", "No Subject") or "No Subject")
 
     body = ""
     try:
         if msg.is_multipart():
             for part in msg.walk():
                 if part.get_content_type() == "text/plain":
-                    payload = part.get_payload(decode=True)
-                    if payload:
-                        body = payload.decode("utf-8", errors="ignore")
+                    try:
+                        payload = part.get_content()
+                    except (LookupError, UnicodeError, AttributeError):
+                        payload = None
+                    if isinstance(payload, str) and payload:
+                        body = payload
                         break
         else:
-            payload = msg.get_payload(decode=True)
-            if payload:
-                body = payload.decode("utf-8", errors="ignore")
+            try:
+                payload = msg.get_content()
+            except (LookupError, UnicodeError, AttributeError):
+                payload = None
+            if isinstance(payload, str):
+                body = payload
     except Exception:
         body = ""
 
@@ -190,7 +222,7 @@ def claim_message(
     """
     Claim a message in a shared mailbox.
 
-    Updates Cyrus with claim flag and fires notification event.
+    Updates Cyrus claim metadata by UID, then fires the BBS event.
 
     Args:
         args: bbsengine6 args object
@@ -207,27 +239,29 @@ def claim_message(
     imap_conn = kwargs.get("imap_conn")
     db_conn = kwargs.get("conn")
     try:
-        # Format the claim flag with obfuscation
         secret = message_client.get_obfuscate_secret(args)
-        claim_flag = message_client.format_claim_flag(actor_moniker, secret)
+        owner_token = _claim_owner_token(actor_moniker, secret)
 
         if getattr(args, "debug", False):
-            io.echo(
-                f"postoffice_client.claim_message: {mailbox_name} / {message_uid} / {claim_flag}",
-                level="debug",
-            )
+            logger.debug("claim request: mailbox=%s uid=%s", mailbox_name, message_uid)
 
-        # If IMAP connection provided, set the flag
         if imap_conn:
-            try:
-                imap_conn.select(mailbox_name)
-                imap_conn.store(str(message_uid), "+FLAGS", f"({claim_flag})")
-            except Exception as e:
-                io.echo(
-                    f"postoffice_client.claim_message.100: IMAP error: {e}",
-                    level="error",
+            if db_conn is None:
+                raise imap_lib.IMAPClaimError(
+                    "A database connection is required to serialize shared claims"
                 )
+            if not imap_lib.select_mailbox(
+                imap_conn, mailbox_name, readonly=False
+            ):
+                logger.error("Could not select %s", mailbox_name)
                 return False
+            validity = imap_lib.get_uidvalidity(imap_conn)
+            with _claim_lock(db_conn, mailbox_name, message_uid, validity):
+                state = imap_lib.set_claim_state(
+                    imap_conn, message_uid, owner_token
+                )
+        else:
+            state = None
 
         # Build event data
         event_data: Dict[str, Any] = {
@@ -243,9 +277,10 @@ def claim_message(
             event_data["from"] = message_from
         if message_subject:
             event_data["subject"] = message_subject
+        if state and state.claimed_at:
+            event_data["claimed_at"] = state.claimed_at
 
-        # Fire notification event
-        return message_client.fire_event(
+        event_sent = message_client.fire_event(
             args,
             mailbox_name,
             "message-claimed",
@@ -254,9 +289,12 @@ def claim_message(
             conn=db_conn,
             pool=kwargs.get("pool"),
         )
+        if not event_sent:
+            logger.warning("Cyrus claim saved but BBS notification failed")
+        return True if imap_conn else event_sent
 
     except Exception as e:
-        io.echo(f"postoffice_client.claim_message.200: {e}", level="error")
+        logger.exception("postoffice_client.claim_message failed: %s", e)
         return False
 
 
@@ -284,27 +322,26 @@ def unclaim_message(
     imap_conn = kwargs.get("imap_conn")
     db_conn = kwargs.get("conn")
     try:
-        # Format the claim flag with obfuscation
         secret = message_client.get_obfuscate_secret(args)
-        claim_flag = message_client.format_claim_flag(actor_moniker, secret)
+        owner_token = _claim_owner_token(actor_moniker, secret)
 
         if getattr(args, "debug", False):
-            io.echo(
-                f"postoffice_client.unclaim_message: {mailbox_name} / {message_uid} / {claim_flag}",
-                level="debug",
-            )
+            logger.debug("unclaim request: mailbox=%s uid=%s", mailbox_name, message_uid)
 
         # If IMAP connection provided, remove the flag
         if imap_conn:
-            try:
-                imap_conn.select(mailbox_name)
-                imap_conn.store(str(message_uid), "-FLAGS", f"({claim_flag})")
-            except Exception as e:
-                io.echo(
-                    f"postoffice_client.unclaim_message.100: IMAP error: {e}",
-                    level="error",
+            if db_conn is None:
+                raise imap_lib.IMAPClaimError(
+                    "A database connection is required to serialize shared claims"
                 )
+            if not imap_lib.select_mailbox(
+                imap_conn, mailbox_name, readonly=False
+            ):
+                logger.error("Could not select %s", mailbox_name)
                 return False
+            validity = imap_lib.get_uidvalidity(imap_conn)
+            with _claim_lock(db_conn, mailbox_name, message_uid, validity):
+                imap_lib.clear_claim_state(imap_conn, message_uid, owner_token)
 
         # Build event data
         event_data: Dict[str, Any] = {
@@ -315,7 +352,7 @@ def unclaim_message(
         }
 
         # Fire notification event
-        return message_client.fire_event(
+        event_sent = message_client.fire_event(
             args,
             mailbox_name,
             "message-unclaimed",
@@ -324,9 +361,12 @@ def unclaim_message(
             conn=db_conn,
             pool=kwargs.get("pool"),
         )
+        if not event_sent:
+            logger.warning("Cyrus unclaim saved but BBS notification failed")
+        return True if imap_conn else event_sent
 
     except Exception as e:
-        io.echo(f"postoffice_client.unclaim_message.200: {e}", level="error")
+        logger.exception("postoffice_client.unclaim_message failed: %s", e)
         return False
 
 
@@ -374,7 +414,7 @@ def fire_new_message_event(
         )
 
     except Exception as e:
-        io.echo(f"postoffice_client.fire_new_message_event: {e}", level="error")
+        logger.exception("postoffice_client.fire_new_message_event failed: %s", e)
         return False
 
 
@@ -421,7 +461,7 @@ def fire_flag_changed_event(
         )
 
     except Exception as e:
-        io.echo(f"postoffice_client.fire_flag_changed_event: {e}", level="error")
+        logger.exception("postoffice_client.fire_flag_changed_event failed: %s", e)
         return False
 
 
@@ -457,5 +497,5 @@ def fire_message_deleted_event(
         )
 
     except Exception as e:
-        io.echo(f"postoffice_client.fire_message_deleted_event: {e}", level="error")
+        logger.exception("postoffice_client.fire_message_deleted_event failed: %s", e)
         return False

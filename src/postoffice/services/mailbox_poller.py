@@ -36,21 +36,27 @@ class MailboxPoller:
     def mailboxes(self) -> List[MailboxConfig]:
         return list(self._mailboxes)
 
-    def start(self) -> None:
-        """Start the background polling task."""
+    def start(self) -> bool:
+        """Start polling in the active event loop; return whether it started."""
         if not self._enabled:
             logger.info("MailboxPoller: disabled, not starting")
-            return
+            return False
         if self._running:
             logger.warning("MailboxPoller: already running")
-            return
+            return True
 
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            logger.error("MailboxPoller.start: requires a running asyncio event loop")
+            return False
         self._running = True
-        self._task = asyncio.create_task(self._poll_loop())
+        self._task = loop.create_task(self._poll_loop())
         logger.info(
             f"MailboxPoller: started (interval={self._poll_interval}s, "
             f"mailboxes={len(self._mailboxes)})"
         )
+        return True
 
     def stop(self) -> None:
         """Stop the background polling task."""
@@ -97,28 +103,46 @@ class MailboxPoller:
         """Synchronous IMAP check (runs in executor)."""
         conn = None
         try:
-            conn = svc_imap.connect(mb)
+            if not mb.recipients:
+                logger.debug("MailboxPoller: notifications disabled for %s", mb.mailbox)
+                return
+            conn = svc_imap.connect(mb, readonly=False)
             envelopes, message_ids = svc_imap.fetch_envelopes(conn, limit=5)
             if envelopes:
-                message.notify_new_messages(
+                sent = message.notify_new_messages(
                     envelopes,
                     recipients=mb.recipients,
                     to=f"{mb.username}@{mb.host}/{mb.mailbox}",
                 )
+                if sent != len(envelopes):
+                    logger.warning(
+                        "MailboxPoller: only %d/%d notifications persisted for %s; "
+                        "leaving messages unseen for retry",
+                        sent,
+                        len(envelopes),
+                        mb.mailbox,
+                    )
+                    return
                 for msg_id in message_ids:
                     try:
-                        # imaplib's stubs say ``message_set`` is str, but
-                        # ``bytes`` works at runtime. Coerce to str so
-                        # both strict type checkers and real servers
-                        # accept it.
                         if isinstance(msg_id, bytes):
                             msg_id = msg_id.decode("ascii", errors="replace")
                         elif isinstance(msg_id, int):
                             msg_id = str(msg_id)
-                        conn.store(msg_id, "+FLAGS", "\\Seen")
+                        status, response = conn.uid(
+                            "STORE", msg_id, "+FLAGS.SILENT", "(\\Seen)"
+                        )
+                        if status != "OK":
+                            logger.warning(
+                                "MailboxPoller: could not acknowledge UID %s: %r",
+                                msg_id,
+                                response,
+                            )
                     except Exception as e:
                         logger.warning(
-                            f"MailboxPoller: could not mark {msg_id!r} seen: {e}"
+                            "MailboxPoller: could not acknowledge UID %r: %s",
+                            msg_id,
+                            e,
                         )
         except Exception as e:
             logger.error(f"MailboxPoller._check_mailbox_sync[{mb.host}]: {e}")

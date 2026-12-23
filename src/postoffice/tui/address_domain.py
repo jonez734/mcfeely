@@ -8,6 +8,7 @@ from bbsengine6.io.echo import echo_traceback
 from bbsengine6.util import heading
 from bbsengine6 import database
 from bbsengine6.listbox import Listbox, ListboxItem
+from ..dates import format_datestamp
 
 
 def _help() -> str:
@@ -132,7 +133,7 @@ def _info_domain(args: Any, pool: Any) -> None:
     echo(f"Description: {domain['description'] or '(none)'}")
     status = "{green}enabled{/all}" if domain["enabled"] else "{red}disabled{/all}"
     echo(f"Status:     {status}")
-    echo(f"Created:    {domain['datecreated']}")
+    echo(f"Created:    {format_datestamp(domain['datecreated']) or 'unknown'}")
     echo(f"ID:         {domain['id']}")
 
     _show_address_count(args, domain["id"])

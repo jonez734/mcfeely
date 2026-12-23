@@ -203,13 +203,12 @@ class TestPostofficeServiceConfig(unittest.TestCase):
         self.assertIsInstance(poller.mailboxes[0], MailboxConfig)
         self.assertEqual(poller.mailboxes[0].host, "imap.test.com")
 
-    def test_mailbox_config_accept_self_signed_default_true(self):
-        """MailboxConfig defaults accept_self_signed to True so self-signed
-        local Cyrus certs work without extra configuration."""
+    def test_mailbox_config_tls_verification_is_default(self):
+        """MailboxConfig requires verified certificates by default."""
         from postoffice.services import MailboxConfig
 
         mb = MailboxConfig(host="h", username="u", password="p")
-        self.assertTrue(mb.accept_self_signed)
+        self.assertFalse(mb.accept_self_signed)
 
     def test_mailbox_config_accept_self_signed_false(self):
         """MailboxConfig honors explicit accept_self_signed=False."""
@@ -236,13 +235,13 @@ class TestPostofficeServiceConfig(unittest.TestCase):
                     "host": "h2",
                     "username": "u",
                     "password": "p",
-                    # omitted → default True
+                    # omitted → verified TLS default
                 },
             ]
         })
         self.assertEqual(len(mbs), 2)
         self.assertFalse(mbs[0].accept_self_signed)
-        self.assertTrue(mbs[1].accept_self_signed)
+        self.assertFalse(mbs[1].accept_self_signed)
 
 
 class TestPostofficeEnvMailboxConfig(unittest.TestCase):
@@ -263,7 +262,7 @@ class TestPostofficeEnvMailboxConfig(unittest.TestCase):
             os.environ[k] = v
 
     def test_env_single_mailbox_default_accept_self_signed(self):
-        """Omitted accept_self_signed in DSN defaults to True."""
+        """Omitted accept_self_signed in DSN keeps TLS verification enabled."""
         from postoffice.config import _load_mailboxes_from_env
 
         os.environ["POSTOFFICE_MAILBOX"] = (
@@ -271,18 +270,18 @@ class TestPostofficeEnvMailboxConfig(unittest.TestCase):
         )
         mbs = _load_mailboxes_from_env()
         self.assertEqual(len(mbs), 1)
-        self.assertTrue(mbs[0]["accept_self_signed"])
+        self.assertFalse(mbs[0]["accept_self_signed"])
 
     def test_env_single_mailbox_accept_self_signed_false(self):
         """accept_self_signed=false in DSN is honored."""
         from postoffice.config import _load_mailboxes_from_env
 
         os.environ["POSTOFFICE_MAILBOX"] = (
-            "host=imap.example.com user=admin password=secret accept_self_signed=false"
+            "host=imap.example.com user=admin password=secret accept_self_signed=true"
         )
         mbs = _load_mailboxes_from_env()
         self.assertEqual(len(mbs), 1)
-        self.assertFalse(mbs[0]["accept_self_signed"])
+        self.assertTrue(mbs[0]["accept_self_signed"])
 
     def test_env_mailboxes_list_with_insecure_alias(self):
         """insecure=true is accepted as an alias for accept_self_signed=true."""
@@ -296,6 +295,18 @@ class TestPostofficeEnvMailboxConfig(unittest.TestCase):
         self.assertEqual(len(mbs), 2)
         self.assertTrue(mbs[0]["accept_self_signed"])
         self.assertFalse(mbs[1]["accept_self_signed"])
+
+    def test_env_cafile_capath_and_starttls_are_propagated(self):
+        from postoffice.config import _load_mailboxes_from_env
+
+        os.environ["POSTOFFICE_MAILBOX"] = (
+            "host=imap.example.com user=alice password=secret ssl=false "
+            "starttls=true cafile=/etc/ssl/postoffice-ca.pem"
+        )
+        mailbox = _load_mailboxes_from_env()[0]
+        self.assertFalse(mailbox["use_ssl"])
+        self.assertTrue(mailbox["starttls"])
+        self.assertEqual(mailbox["cafile"], "/etc/ssl/postoffice-ca.pem")
 
 
 def run_tests():

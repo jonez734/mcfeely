@@ -23,10 +23,10 @@ class TestCheckMail(unittest.IsolatedAsyncioTestCase):
             config={"enabled": False, "poll_interval": 30, "mailboxes": []},
             moniker="testuser",
         )
-        self.assertTrue(result["success"])
+        self.assertFalse(result["success"])
         self.assertEqual(result["mailboxes_checked"], 0)
         self.assertEqual(result["total_unread"], 0)
-        self.assertEqual(len(result["errors"]), 0)
+        self.assertEqual(result["errors"], ["No IMAP mailboxes are configured"])
 
     async def test_check_mail_with_mailboxes(self):
         """Test check_mail with mailboxes configured."""
@@ -84,7 +84,7 @@ class TestCheckMail(unittest.IsolatedAsyncioTestCase):
                 config={"enabled": False, "poll_interval": 30, "mailboxes": mailboxes},
                 moniker="testuser",
             )
-        self.assertTrue(result["success"])
+        self.assertFalse(result["success"])
         self.assertEqual(result["mailboxes_checked"], 2)
         self.assertEqual(result["total_unread"], 3)
         self.assertEqual(len(result["errors"]), 1)
@@ -94,8 +94,8 @@ class TestCheckMail(unittest.IsolatedAsyncioTestCase):
 class TestCountUnseen(unittest.TestCase):
     """Test postoffice_client.count_unseen directly."""
 
-    def test_count_unseen_returns_zero_on_error(self):
-        """Test count_unseen returns 0 on connection error."""
+    def test_count_unseen_propagates_error(self):
+        """A network failure is not misreported as an empty mailbox."""
         from postoffice.services import MailboxConfig
         from postoffice.services.postoffice_client import count_unseen
 
@@ -104,8 +104,8 @@ class TestCountUnseen(unittest.TestCase):
             "postoffice.services.postoffice_client.connect",
             side_effect=Exception("Connection refused"),
         ):
-            count = count_unseen(mb)
-        self.assertEqual(count, 0)
+            with self.assertRaisesRegex(Exception, "Connection refused"):
+                count_unseen(mb)
 
     def test_count_unseen_parses_unseen(self):
         """Test count_unseen correctly counts unseen messages."""
@@ -114,7 +114,7 @@ class TestCountUnseen(unittest.TestCase):
 
         mb = MailboxConfig(host="mail.test.com", username="user", password="pass")
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b"1 2 3 4 5"])
+        mock_conn.uid.return_value = ("OK", [b"1 2 3 4 5"])
         with patch("postoffice.services.postoffice_client.connect", return_value=mock_conn):
             count = count_unseen(mb)
         self.assertEqual(count, 5)
@@ -126,7 +126,7 @@ class TestCountUnseen(unittest.TestCase):
 
         mb = MailboxConfig(host="mail.test.com", username="user", password="pass")
         mock_conn = MagicMock()
-        mock_conn.search.return_value = ("OK", [b""])
+        mock_conn.uid.return_value = ("OK", [b""])
         with patch("postoffice.services.postoffice_client.connect", return_value=mock_conn):
             count = count_unseen(mb)
         self.assertEqual(count, 0)
@@ -151,9 +151,10 @@ class TestMailboxServiceHandler(unittest.IsolatedAsyncioTestCase):
         mock_server = MagicMock()
         mock_ws = MagicMock()
 
-        result = await handler.handle_message(
-            mock_server, mock_ws, "default", {"type": "check_mail"}
-        )
+        with patch("builtins.id", return_value=2):
+            result = await handler.handle_message(
+                mock_server, mock_ws, "default", {"type": "check_mail"}
+            )
         self.assertEqual(result["code"], "not_authenticated")
 
     async def test_handler_processes_check_mail(self):
@@ -171,22 +172,20 @@ class TestMailboxServiceHandler(unittest.IsolatedAsyncioTestCase):
         mock_server = MagicMock()
         mock_ws = MagicMock()
 
-        fake_result = {
-            "success": True,
-            "mailboxes_checked": 2,
-            "total_unread": 5,
-            "errors": [],
-        }
+        from bbsengine6.seam.results import success
 
-        with patch(
-            "postoffice.api.handler.check_mail", return_value=fake_result
-        ) as mock_check:
+        fake_result = success(
+            {"mailboxes_checked": 2, "total_unread": 5, "errors": []},
+            message="checked",
+        )
+
+        with patch.object(handler.domain, "request", return_value=fake_result) as mock_request:
             with patch("builtins.id", return_value=1):
                 result = await handler.handle_message(
                     mock_server, mock_ws, "default", {"type": "check_mail"}
                 )
 
-        mock_check.assert_awaited_once()
+        mock_request.assert_called_once()
         self.assertEqual(result["type"], "mail_check_result")
         self.assertTrue(result["success"])
         self.assertEqual(result["mailboxes_checked"], 2)

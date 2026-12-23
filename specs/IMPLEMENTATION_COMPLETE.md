@@ -2,7 +2,7 @@
 
 ## Summary
 
-Successfully implemented a complete member password management system for mistermcfeely that allows each member to have their own inbound and outbound passwords for both personal accounts and shared mailboxes.
+Successfully implemented Postoffice member password management for inbound and outbound credentials associated with personal accounts and shared mailboxes.
 
 **Status**: ✅ Complete and tested (107 tests, all passing)
 
@@ -52,7 +52,7 @@ Successfully implemented a complete member password management system for mister
   - `log_auth_failure()` - Log authentication failures
 
 ### 6. Interactive TUI (`postoffice/tui/password_manager.py`)
-- Standalone script: `bin/mistermcfeely-password-tui`
+- Password management command: `python -m postoffice accounts`
 - Auto-detects member vs sysop mode
 - Member interface: Manage own passwords
 - Sysop interface: Manage any member's passwords
@@ -116,7 +116,7 @@ Example:
 ### Test Results
 ```
 ✅ 107 tests total (all passing)
-  - 93 existing mistermcfeely tests (unchanged)
+  - 93 existing Postoffice tests (unchanged)
   - 14 new password_crypto tests
 ```
 
@@ -158,13 +158,13 @@ pytest tests/ --cov=postoffice
 # Ensure virtual environment is activated
 source /home/opencode/.venv/bin/activate
 
-# Cryptography library (auto-installed with mistermcfeely)
+# Cryptography library (installed with Postoffice)
 pip install cryptography>=41.0.0
 ```
 
 ### Setup
 ```bash
-# Install mistermcfeely in editable mode
+# Install the Postoffice package in editable mode
 cd mistermcfeely/src
 pip install -e .
 
@@ -187,7 +187,7 @@ psql postoffice
 ### Interactive TUI
 ```bash
 # Run password manager
-mistermcfeely-password-tui
+python -m postoffice accounts
 
 # Automatically logs in current user
 # Auto-detects if sysop
@@ -266,7 +266,7 @@ password = password_auth.get_auth_password(
 ### TUI
 - `src/postoffice/tui/__init__.py` - TUI package
 - `src/postoffice/tui/password_manager.py` - TUI implementation
-- `src/bin/mistermcfeely-password-tui` - Entry point script (executable)
+- `src/postoffice/tui/password_manager.py` - Password management interface
 
 ### Database
 - `sql/004_add_member_mailbox_passwords.sql` - Migration script
@@ -353,7 +353,7 @@ Date:   Wed May 20 21:32:00 2026 +0000
     - Add personal account password storage in engine.__member table
     - Add per-member shared mailbox password management
     - Implement authentication with fallback from per-member to shared defaults
-    - Add interactive TUI (mistermcfeely-password-tui) for password management
+    - Add an interactive Postoffice command for password management
     - Support member self-service and sysop override
     - Include comprehensive unit tests (14 new tests, all 107 pass)
     - Add audit logging via bbsengine6.logentry()
@@ -392,15 +392,10 @@ The system is ready for deployment and integration with IMAP/SMTP daemons.
 
 ---
 
-## ⚠️ Important Legal Note
+## Project and package names
 
-**Trademark Notice**: "Mr. McFeely" is a registered trademark. The project name `mistermcfeely` may require renaming in the future to ensure compliance with trademark law. This should be considered during any public release or commercial deployment.
-
-When renaming becomes necessary:
-- The password management system implementation remains unchanged
-- Only project directory and package names need updating
-- All modules can be moved with minimal changes
-- Tests and documentation will need path updates
+The repository/project name remains `mistermcfeely`. The installed Python
+distribution, import package, command, and documentation brand are
+`postoffice` / Postoffice.
 
 Consider planning for a future rename if this project will be publicly released or commercially deployed.
-

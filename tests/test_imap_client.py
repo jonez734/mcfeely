@@ -7,10 +7,44 @@ import os
 import sys
 import unittest
 from unittest.mock import Mock, MagicMock, patch
+from typing import Optional
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from postoffice.services import postoffice_client
+
+
+def _owner_token(moniker: str, secret: Optional[str] = "test_obfuscate") -> str:
+    flag = postoffice_client.message_client.format_claim_flag(moniker, secret)
+    if flag.startswith("ClaimedBy_"):
+        return flag[len("ClaimedBy_") :]
+    return flag[len("ClaimedBy") :]
+
+
+def _prepare_claim_imap(
+    imap, uid: int, moniker: str, *, unclaim: bool = False,
+    secret: Optional[str] = "test_obfuscate",
+):
+    token = _owner_token(moniker, secret)
+    imap.capabilities = (b"IMAP4REV1",)
+    imap.select.return_value = ("OK", [b""])
+    empty_flags = f"{uid} (UID {uid} FLAGS ())".encode()
+    owned_flags = (
+        f"{uid} (UID {uid} FLAGS (ClaimedBy_{token} "
+        "ClaimedAt_20261222T123000Z))"
+    ).encode()
+    if unclaim:
+        imap.uid.side_effect = [
+            ("OK", [owned_flags]),
+            ("OK", [owned_flags]),
+            ("OK", [b""]),
+        ]
+    else:
+        imap.uid.side_effect = [
+            ("OK", [empty_flags]),
+            ("OK", [b""]),
+            ("OK", [owned_flags]),
+        ]
 
 
 class TestClaimMessage(unittest.TestCase):
@@ -32,6 +66,7 @@ class TestClaimMessage(unittest.TestCase):
         mock_fire_event.return_value = True
         mock_imap = MagicMock()
         mock_conn = MagicMock()
+        _prepare_claim_imap(mock_imap, 123, "alice")
 
         result = postoffice_client.claim_message(
             self.args,
@@ -43,8 +78,8 @@ class TestClaimMessage(unittest.TestCase):
         )
 
         self.assertTrue(result)
-        mock_imap.select.assert_called_once_with("shared/support")
-        mock_imap.store.assert_called_once()
+        mock_imap.select.assert_called_once_with('"shared/support"', readonly=False)
+        self.assertTrue(any(c.args[0] == "STORE" for c in mock_imap.uid.call_args_list))
 
     @patch("postoffice.message_client.fire_event")
     def test_claim_message_with_full_headers(self, mock_fire_event):
@@ -52,6 +87,7 @@ class TestClaimMessage(unittest.TestCase):
         mock_fire_event.return_value = True
         mock_imap = MagicMock()
         mock_conn = MagicMock()
+        _prepare_claim_imap(mock_imap, 456, "bob")
 
         result = postoffice_client.claim_message(
             self.args,
@@ -96,6 +132,7 @@ class TestClaimMessage(unittest.TestCase):
         mock_fire_event.return_value = False
         mock_imap = MagicMock()
         mock_conn = MagicMock()
+        _prepare_claim_imap(mock_imap, 123, "alice")
 
         result = postoffice_client.claim_message(
             self.args,
@@ -106,7 +143,7 @@ class TestClaimMessage(unittest.TestCase):
             conn=mock_conn,
         )
 
-        self.assertFalse(result)
+        self.assertTrue(result)  # IMAP state is authoritative; event failure is separate.
 
     @patch("postoffice.message_client.fire_event")
     def test_claim_message_imap_store_failure(self, mock_fire_event):
@@ -114,7 +151,11 @@ class TestClaimMessage(unittest.TestCase):
         mock_fire_event.return_value = True
         mock_imap = MagicMock()
         mock_imap.select.return_value = ("OK", [b"123"])
-        mock_imap.store.side_effect = Exception("IMAP error")
+        mock_imap.capabilities = (b"IMAP4REV1",)
+        mock_imap.uid.side_effect = [
+            ("OK", [b"123 (UID 123 FLAGS ())"]),
+            ("NO", [b"IMAP error"]),
+        ]
         mock_conn = MagicMock()
 
         result = postoffice_client.claim_message(
@@ -134,6 +175,7 @@ class TestClaimMessage(unittest.TestCase):
         mock_fire_event.return_value = True
         mock_imap = MagicMock()
         mock_conn = MagicMock()
+        _prepare_claim_imap(mock_imap, 423, "alice")
 
         postoffice_client.claim_message(
             self.args,
@@ -153,6 +195,7 @@ class TestClaimMessage(unittest.TestCase):
         """Test claiming message with only required parameters."""
         mock_imap = MagicMock()
         mock_conn = MagicMock()
+        _prepare_claim_imap(mock_imap, 123, "alice")
 
         with patch("postoffice.message_client.fire_event") as mock_fire:
             mock_fire.return_value = True
@@ -188,6 +231,7 @@ class TestUnclaimMessage(unittest.TestCase):
         mock_fire_event.return_value = True
         mock_imap = MagicMock()
         mock_conn = MagicMock()
+        _prepare_claim_imap(mock_imap, 123, "alice", unclaim=True)
 
         result = postoffice_client.unclaim_message(
             self.args,
@@ -199,10 +243,10 @@ class TestUnclaimMessage(unittest.TestCase):
         )
 
         self.assertTrue(result)
-        mock_imap.select.assert_called_once_with("shared/support")
-        
-        store_call = mock_imap.store.call_args[0]
-        self.assertIn("-FLAGS", store_call[1])
+        mock_imap.select.assert_called_once_with('"shared/support"', readonly=False)
+        store_calls = [c for c in mock_imap.uid.call_args_list if c.args[0] == "STORE"]
+        self.assertEqual(len(store_calls), 1)
+        self.assertEqual(store_calls[0].args[2], "-FLAGS.SILENT")
 
     @patch("postoffice.message_client.fire_event")
     def test_unclaim_message_without_imap_conn(self, mock_fire_event):
@@ -227,6 +271,7 @@ class TestUnclaimMessage(unittest.TestCase):
         mock_fire_event.return_value = True
         mock_imap = MagicMock()
         mock_conn = MagicMock()
+        _prepare_claim_imap(mock_imap, 789, "charlie", unclaim=True)
 
         postoffice_client.unclaim_message(
             self.args,
@@ -465,6 +510,7 @@ class TestFlagObfuscationIntegration(unittest.TestCase):
         mock_get_secret.return_value = "obfuscate_secret"
         mock_imap = MagicMock()
         mock_conn = MagicMock()
+        _prepare_claim_imap(mock_imap, 123, "alice", secret="obfuscate_secret")
 
         with patch("postoffice.message_client.fire_event") as mock_fire:
             mock_fire.return_value = True
@@ -478,9 +524,10 @@ class TestFlagObfuscationIntegration(unittest.TestCase):
                 conn=mock_conn,
             )
 
-            store_call = mock_imap.store.call_args[0]
-            flag = store_call[2]
-            self.assertIn("ClaimedBy", flag)
+            store_call = next(
+                call for call in mock_imap.uid.call_args_list if call.args[0] == "STORE"
+            )
+            self.assertIn("ClaimedBy_", store_call.args[3])
 
     @patch("postoffice.message_client.get_obfuscate_secret")
     def test_unclaim_uses_obfuscated_flag(self, mock_get_secret):
@@ -488,6 +535,9 @@ class TestFlagObfuscationIntegration(unittest.TestCase):
         mock_get_secret.return_value = "obfuscate_secret"
         mock_imap = MagicMock()
         mock_conn = MagicMock()
+        _prepare_claim_imap(
+            mock_imap, 123, "alice", unclaim=True, secret="obfuscate_secret"
+        )
 
         with patch("postoffice.message_client.fire_event") as mock_fire:
             mock_fire.return_value = True
@@ -501,9 +551,11 @@ class TestFlagObfuscationIntegration(unittest.TestCase):
                 conn=mock_conn,
             )
 
-            store_call = mock_imap.store.call_args[0]
-            flag = store_call[2]
-            self.assertIn("ClaimedBy", flag)
+            store_call = next(
+                call for call in mock_imap.uid.call_args_list if call.args[0] == "STORE"
+            )
+            self.assertEqual(store_call.args[2], "-FLAGS.SILENT")
+            self.assertIn("ClaimedBy_", store_call.args[3])
 
     @patch("postoffice.message_client.get_obfuscate_secret")
     def test_plain_flag_without_secret(self, mock_get_secret):
@@ -511,6 +563,7 @@ class TestFlagObfuscationIntegration(unittest.TestCase):
         mock_get_secret.return_value = None
         mock_imap = MagicMock()
         mock_conn = MagicMock()
+        _prepare_claim_imap(mock_imap, 123, "bob", secret=None)
 
         with patch("postoffice.message_client.fire_event") as mock_fire:
             mock_fire.return_value = True
@@ -524,9 +577,10 @@ class TestFlagObfuscationIntegration(unittest.TestCase):
                 conn=mock_conn,
             )
 
-            store_call = mock_imap.store.call_args[0]
-            flag = store_call[2]
-            self.assertIn("ClaimedBy", flag)
+            store_call = next(
+                call for call in mock_imap.uid.call_args_list if call.args[0] == "STORE"
+            )
+            self.assertIn("ClaimedBy_Bob", store_call.args[3])
 
 
 class TestExceptionHandling(unittest.TestCase):
@@ -612,7 +666,8 @@ class TestDebugLogging(unittest.TestCase):
         mock_imap = MagicMock()
         mock_conn = MagicMock()
 
-        with patch("bbsengine6.io.echo") as mock_echo:
+        _prepare_claim_imap(mock_imap, 123, "alice")
+        with patch.object(postoffice_client.logger, "debug") as mock_debug:
             postoffice_client.claim_message(
                 self.args,
                 mailbox_name="shared/support",
@@ -622,8 +677,7 @@ class TestDebugLogging(unittest.TestCase):
                 conn=mock_conn,
             )
 
-            debug_calls = [call for call in mock_echo.call_args_list if call[1].get("level") == "debug"]
-            self.assertGreater(len(debug_calls), 0)
+            mock_debug.assert_called_once()
 
     @patch("postoffice.message_client.fire_event")
     def test_unclaim_debug_output(self, mock_fire_event):
@@ -632,7 +686,8 @@ class TestDebugLogging(unittest.TestCase):
         mock_imap = MagicMock()
         mock_conn = MagicMock()
 
-        with patch("bbsengine6.io.echo") as mock_echo:
+        _prepare_claim_imap(mock_imap, 123, "alice", unclaim=True)
+        with patch.object(postoffice_client.logger, "debug") as mock_debug:
             postoffice_client.unclaim_message(
                 self.args,
                 mailbox_name="shared/support",
@@ -642,8 +697,7 @@ class TestDebugLogging(unittest.TestCase):
                 conn=mock_conn,
             )
 
-            debug_calls = [call for call in mock_echo.call_args_list if call[1].get("level") == "debug"]
-            self.assertGreater(len(debug_calls), 0)
+            mock_debug.assert_called_once()
 
 
 if __name__ == "__main__":

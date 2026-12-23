@@ -4,6 +4,8 @@
 import imaplib
 from typing import Optional
 
+from . import imap_lib
+
 
 class CyrusAdmin:
     """Programmatic Cyrus IMAP administration."""
@@ -11,21 +13,44 @@ class CyrusAdmin:
     def __init__(
         self,
         host: str = "localhost",
-        port: int = 143,
+        port: int = 993,
         admin_user: str = "cyrus",
         admin_password: Optional[str] = None,
+        use_ssl: Optional[bool] = None,
+        starttls: bool = True,
+        accept_self_signed: bool = False,
+        cafile: Optional[str] = None,
+        capath: Optional[str] = None,
     ):
         self.host = host
         self.port = port
         self.admin_user = admin_user
         self.admin_password = admin_password
+        self.use_ssl = port != 143 if use_ssl is None else use_ssl
+        self.starttls = starttls
+        self.accept_self_signed = accept_self_signed
+        self.cafile = cafile
+        self.capath = capath
         self.conn: Optional[imaplib.IMAP4] = None
 
     def login(self, password: str) -> bool:
         """Connect and authenticate as admin."""
         try:
-            self.conn = imaplib.IMAP4(self.host, self.port)
-            self.conn.login(self.admin_user, password)
+            self.conn = imap_lib.connect_cyrus(
+                {
+                    "host": self.host,
+                    "port": self.port,
+                    "username": self.admin_user,
+                    "password": password,
+                    "use_ssl": self.use_ssl,
+                    "starttls": self.starttls,
+                    "accept_self_signed": self.accept_self_signed,
+                    "cafile": self.cafile,
+                    "capath": self.capath,
+                }
+            )
+            if self.conn is None:
+                raise ConnectionError("verified IMAP connection or login failed")
             return True
         except Exception as e:
             self.conn = None
@@ -137,7 +162,7 @@ def create_shared_mailbox(
     name: str,
     admin_password: str,
     host: str = "localhost",
-    port: int = 143,
+    port: int = 993,
     admin_user: str = "cyrus",
     owner: str = "cyrus",
     owner_rights: str = "lrsd",
@@ -154,7 +179,7 @@ def add_user_to_mailbox(
     rights: str,
     admin_password: str,
     host: str = "localhost",
-    port: int = 143,
+    port: int = 993,
     admin_user: str = "cyrus",
 ) -> bool:
     """Add user to mailbox with ACL."""
@@ -168,7 +193,7 @@ def remove_user_from_mailbox(
     username: str,
     admin_password: str,
     host: str = "localhost",
-    port: int = 143,
+    port: int = 993,
     admin_user: str = "cyrus",
 ) -> bool:
     """Remove user from mailbox."""

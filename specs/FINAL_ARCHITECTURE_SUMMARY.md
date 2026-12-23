@@ -6,7 +6,7 @@ Successfully implemented a complete, pluggable, ecosystem-wide member password m
 
 1. **Core Encryption** (bbsengine6.util) - Direct AES-256-GCM
 2. **Pluggable System** (bbsengine6.password) - Swappable ciphers/storage
-3. **Storage Integration** (mistermcfeely) - Personal & shared mailbox passwords
+3. **Storage Integration** (Postoffice package) - Personal and shared mailbox passwords
 
 All components designed for cross-language compatibility and future extensibility.
 
@@ -289,7 +289,7 @@ bbsengine6/py/src/bbsengine6/
     └── storages/postgresql.py
 ```
 
-### mistermcfeely (Integration)
+### Postoffice (Integration)
 
 ```
 mistermcfeely/src/postoffice/
@@ -355,7 +355,7 @@ mistermcfeely/
 
 ## Backward Compatibility
 
-### Mistermcfeely Code
+### Postoffice Code
 
 Old imports still work via bridge:
 ```python

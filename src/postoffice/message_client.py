@@ -1,5 +1,5 @@
 # message_client.py
-# Integration layer for mcfeely event firing and message routing.
+# Integration layer for Postoffice event firing and message routing.
 # Routes events to the unified bbsengine6.message system (the "message"
 # replacement for the deleted notifyd subsystem). Functional design
 # with helper functions.
@@ -7,12 +7,15 @@
 import os
 import hmac
 import hashlib
+import logging
 from typing import Optional, List, Dict, Any
 
-from bbsengine6 import database, io
+from bbsengine6 import database
 from bbsengine6.message import send as _message_send
 
 from . import lib
+
+logger = logging.getLogger(__name__)
 
 
 # --- Configuration ---
@@ -22,10 +25,14 @@ def get_obfuscate_secret(args) -> Optional[str]:
     """
     Get obfuscation secret from environment or args.
     Priority:
-    1. MCFREELY_OBFUSCATE_SECRET environment variable
-    2. args.databasepassword (if available)
-    3. None (fall back to plain text)
+    1. POSTOFFICE_OBFUSCATE_SECRET environment variable
+    2. Legacy MCFEELY_OBFUSCATE_SECRET environment variable
+    3. args.databasepassword (if available)
+    4. None (legacy plain-text fallback)
     """
+    secret = os.environ.get("POSTOFFICE_OBFUSCATE_SECRET")
+    if secret:
+        return secret
     secret = os.environ.get("MCFEELY_OBFUSCATE_SECRET")
     if secret:
         return secret
@@ -150,7 +157,7 @@ def is_event_enabled(
             else:
                 return True
     except Exception as e:
-        io.echo(f"message_client.is_event_enabled: {e}", level="error")
+        logger.exception("message_client.is_event_enabled failed: %s", e)
         return True
     finally:
         if should_close and use_conn:
@@ -223,7 +230,7 @@ def get_routing_rules(
                 rules.append(rule)
             return rules
     except Exception as e:
-        io.echo(f"message_client.get_routing_rules: {e}", level="error")
+        logger.exception("message_client.get_routing_rules failed: %s", e)
         return []
     finally:
         if should_close and use_conn:
@@ -322,16 +329,14 @@ def _fire_event_fallback(
             )
 
             if getattr(args, "debug", False):
-                io.echo(
-                    f"message_client: fired {event_type} to {rule['recipient_moniker']} (fallback)",
-                    level="debug",
+                logger.debug(
+                    "message_client: fired %s to %s (fallback)",
+                    event_type,
+                    rule["recipient_moniker"],
                 )
 
         except Exception as e:
-            io.echo(
-                f"message_client._fire_event_fallback: {e}",
-                level="error",
-            )
+            logger.exception("message_client fallback failed: %s", e)
             failcount += 1
 
     return failcount == 0
@@ -364,9 +369,7 @@ def fire_event(
     use_conn, should_close = lib.get_db_connection(args, **kwargs)
 
     if use_conn is None:
-        io.echo(
-            "message_client.fire_event: no connection or pool provided", level="error"
-        )
+        logger.error("message_client.fire_event: no connection or pool provided")
         return False
 
     try:
@@ -379,9 +382,10 @@ def fire_event(
             conn=use_conn,
         ):
             if getattr(args, "debug", False):
-                io.echo(
-                    f"message_client.fire_event: event disabled: {mailbox_name} / {event_type}",
-                    level="debug",
+                logger.debug(
+                    "message_client.fire_event: event disabled: %s / %s",
+                    mailbox_name,
+                    event_type,
                 )
             return True  # Not an error, just disabled
 
@@ -392,9 +396,10 @@ def fire_event(
 
         if not rules:
             if getattr(args, "debug", False):
-                io.echo(
-                    f"message_client.fire_event: no routing rules: {mailbox_name} / {event_type}",
-                    level="debug",
+                logger.debug(
+                    "message_client.fire_event: no routing rules: %s / %s",
+                    mailbox_name,
+                    event_type,
                 )
             return True  # No routes = success (nothing to deliver)
 
@@ -422,16 +427,14 @@ def fire_event(
                 )
 
                 if getattr(args, "debug", False):
-                    io.echo(
-                        f"message_client: fired {event_type} to {rule['recipient_moniker']}",
-                        level="debug",
+                    logger.debug(
+                        "message_client: fired %s to %s",
+                        event_type,
+                        rule["recipient_moniker"],
                     )
 
             except Exception as e:
-                io.echo(
-                    f"message_client.fire_event.200: failed to fire event: {e}",
-                    level="error",
-                )
+                logger.exception("message_client.fire_event failed: %s", e)
                 failcount += 1
 
         return failcount == 0

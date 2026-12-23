@@ -1,7 +1,10 @@
 # postoffice/api/handler.py
 # WebSocket message handler - routes messages to postoffice services
 
+import asyncio
+import logging
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any, Dict, Optional
 
 from bbsengine6 import io, member
@@ -13,11 +16,17 @@ from bbsengine6.net import (
     channel_unsubscribe_all,
     channel_get_session_channels,
 )
+from bbsengine6.seam.requests import LoginRequest
 
-from postoffice.services import MailboxPoller, get_service, check_mail
+from postoffice.domain import PostofficeDomain
+from postoffice.requests import CheckMailRequest, ListMailboxesRequest
+from postoffice.services import MailboxPoller, get_service
 
 
 from bbsengine6.session import SessionManager
+
+
+logger = logging.getLogger(__name__)
 
 
 class BaseService:
@@ -41,9 +50,11 @@ class AuthService(BaseService):
         args: Any,
         session_manager: SessionManager,
         channel_state: Optional[ChannelState] = None,
+        domain: Optional[PostofficeDomain] = None,
     ):
         super().__init__(args, session_manager)
         self.channel_state = channel_state
+        self.domain = domain or PostofficeDomain(args)
 
     async def handle_message(
         self, server: Any, websocket: Any, path: str, message: Dict[str, Any]
@@ -60,25 +71,26 @@ class AuthService(BaseService):
     async def _handle_auth(
         self, websocket: Any, message: Dict[str, Any]
     ) -> Dict[str, Any]:
-        moniker = message.get("moniker", "")
-        password = message.get("password", "")
-
-        if not moniker:
+        moniker = str(message.get("moniker", "") or "").strip()
+        password = str(message.get("password", "") or "")
+        result = self.domain.request(
+            LoginRequest(moniker=moniker, password=password)
+        )
+        if not result.ok:
+            if result.code == "invalid_credentials":
+                return {
+                    "type": "auth_result",
+                    "success": False,
+                    "moniker": moniker,
+                    "message": result.message,
+                    "code": result.code,
+                }
             return {
                 "type": "error",
-                "code": "invalid_credentials",
-                "message": "Moniker and password required",
+                "code": result.code,
+                "message": result.message,
             }
-
-        from postoffice import member_password
-
-        if not member_password.checkpassword(self.args, moniker, password):
-            return {
-                "type": "auth_result",
-                "success": False,
-                "moniker": moniker,
-                "message": "Invalid password",
-            }
+        moniker = str(result.data["moniker"])
 
         session_id = id(websocket)
         is_sysop = member.issysop(self.args, moniker=moniker) is True
@@ -120,9 +132,15 @@ class AuthService(BaseService):
 class MailboxServiceHandler(BaseService):
     """Handle mailbox and email messages."""
 
-    def __init__(self, args: Any, session_manager: SessionManager):
+    def __init__(
+        self,
+        args: Any,
+        session_manager: SessionManager,
+        domain: Optional[PostofficeDomain] = None,
+    ):
         super().__init__(args, session_manager)
         self.postoffice_service: Optional[MailboxPoller] = None
+        self.domain = domain or PostofficeDomain(args)
 
     def _get_postoffice_service(self) -> MailboxPoller:
         if self.postoffice_service is None:
@@ -150,14 +168,18 @@ class MailboxServiceHandler(BaseService):
         if not moniker:
             return {"type": "error", "code": "not_authenticated"}
 
-        result = await check_mail(moniker=moniker)
+        result = await asyncio.to_thread(
+            self.domain.request, CheckMailRequest(moniker=moniker)
+        )
+        data = result.data
 
         return {
             "type": "mail_check_result",
-            "success": result.get("success", False),
-            "mailboxes_checked": result.get("mailboxes_checked", 0),
-            "total_unread": result.get("total_unread", 0),
-            "errors": result.get("errors", []),
+            "success": result.ok,
+            "code": result.code,
+            "mailboxes_checked": data.get("mailboxes_checked", 0),
+            "total_unread": data.get("total_unread", 0),
+            "errors": data.get("errors", []),
         }
 
     async def _handle_list_mailboxes(
@@ -167,16 +189,15 @@ class MailboxServiceHandler(BaseService):
         if not moniker:
             return {"type": "error", "code": "not_authenticated"}
 
-        service = self._get_postoffice_service()
-        mailboxes = []
-        for mb in service.mailboxes:
-            mailboxes.append(
-                {
-                    "host": mb.host,
-                    "mailbox": mb.mailbox,
-                    "use_ssl": mb.use_ssl,
-                }
-            )
+        result = await asyncio.to_thread(
+            self.domain.request, ListMailboxesRequest(moniker=moniker)
+        )
+        if not result.ok:
+            return {"type": "error", "code": result.code, "message": result.message}
+        mailboxes = [
+            {"mailbox": entry["name"]}
+            for entry in result.data.get("mailboxes", [])
+        ]
 
         return {
             "type": "mailbox_list",
@@ -402,7 +423,44 @@ class BankServiceHandler(BaseService):
         super().__init__(args, session_manager)
         from bbsengine6 import bank
 
+        self.bank_module = bank
         self.bank_service = bank.BankService(args)
+
+    def _authorize_account_operation(
+        self,
+        session_id: int,
+        operation: str,
+        message: Dict[str, Any],
+        *,
+        default_to_session: bool = False,
+    ) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
+        session = self.sessions.get_session(session_id)
+        if not session:
+            return {"type": "error", "code": "not_authenticated"}, None
+        raw_moniker = message.get("moniker")
+        if default_to_session and not raw_moniker:
+            raw_moniker = session.get("moniker")
+        if not isinstance(raw_moniker, str) or not raw_moniker.strip():
+            return {
+                "type": "error",
+                "code": "invalid_request",
+                "message": "moniker required",
+            }, None
+        moniker = raw_moniker.strip()
+        policy_session = SimpleNamespace(
+            moniker=session.get("moniker"),
+            is_sysop=bool(session.get("is_sysop", False)),
+        )
+        policy_message = dict(message)
+        policy_message["moniker"] = moniker
+        if not self.bank_module.access(
+            self.args,
+            operation,
+            session=policy_session,
+            message=policy_message,
+        ):
+            return {"type": "error", "code": "forbidden", "message": "not authorized"}, None
+        return None, moniker
 
     async def handle_message(
         self, server: Any, websocket: Any, path: str, message: Dict[str, Any]
@@ -423,17 +481,12 @@ class BankServiceHandler(BaseService):
     async def _handle_balance(
         self, session_id: int, message: Dict[str, Any]
     ) -> Dict[str, Any]:
-        session = self.sessions.get_session(session_id)
-        if not session:
-            return {"type": "error", "code": "not_authenticated"}
-
-        moniker = message.get("moniker", session.get("moniker"))
-        if not moniker:
-            return {
-                "type": "error",
-                "code": "invalid_request",
-                "message": "moniker required",
-            }
+        error, moniker = self._authorize_account_operation(
+            session_id, "balance", message, default_to_session=True
+        )
+        if error:
+            return error
+        assert moniker is not None
 
         balance = self.bank_service.get_balance(moniker)
 
@@ -446,27 +499,39 @@ class BankServiceHandler(BaseService):
     async def _handle_add(
         self, session_id: int, message: Dict[str, Any]
     ) -> Dict[str, Any]:
-        session = self.sessions.get_session(session_id)
-        if not session:
-            return {"type": "error", "code": "not_authenticated"}
-
-        moniker = message.get("moniker")
-        if not moniker:
+        error, moniker = self._authorize_account_operation(
+            session_id, "add", message
+        )
+        if error:
+            return error
+        assert moniker is not None
+        amount = message.get("amount", 0)
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
             return {
                 "type": "error",
                 "code": "invalid_request",
-                "message": "moniker required",
+                "message": "amount must be a positive integer",
+            }
+        description = message.get("description", "deposit")
+        if not isinstance(description, str) or len(description) > 256:
+            return {
+                "type": "error",
+                "code": "invalid_request",
+                "message": "description must be text no longer than 256 characters",
             }
 
-        amount = message.get("amount", 0)
-        description = message.get("description", "deposit")
-
-        result = self.bank_service.add_funds(
-            moniker,
-            amount,
-            transaction_type="deposit",
-            description=description,
-        )
+        session = self.sessions.get_session(session_id) or {}
+        try:
+            result = self.bank_service.add_funds(
+                moniker,
+                amount,
+                transaction_type="deposit",
+                description=description,
+                member_moniker=session.get("moniker", ""),
+            )
+        except Exception:
+            logger.exception("Bank deposit failed")
+            return {"type": "error", "code": "add_failed", "message": "Deposit failed"}
 
         if result.get("success"):
             return {
@@ -485,27 +550,39 @@ class BankServiceHandler(BaseService):
     async def _handle_remove(
         self, session_id: int, message: Dict[str, Any]
     ) -> Dict[str, Any]:
-        session = self.sessions.get_session(session_id)
-        if not session:
-            return {"type": "error", "code": "not_authenticated"}
-
-        moniker = message.get("moniker")
-        if not moniker:
+        error, moniker = self._authorize_account_operation(
+            session_id, "remove", message
+        )
+        if error:
+            return error
+        assert moniker is not None
+        amount = message.get("amount", 0)
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
             return {
                 "type": "error",
                 "code": "invalid_request",
-                "message": "moniker required",
+                "message": "amount must be a positive integer",
+            }
+        description = message.get("description", "withdrawal")
+        if not isinstance(description, str) or len(description) > 256:
+            return {
+                "type": "error",
+                "code": "invalid_request",
+                "message": "description must be text no longer than 256 characters",
             }
 
-        amount = message.get("amount", 0)
-        description = message.get("description", "withdrawal")
-
-        result = self.bank_service.remove_funds(
-            moniker,
-            amount,
-            transaction_type="withdrawal",
-            description=description,
-        )
+        session = self.sessions.get_session(session_id) or {}
+        try:
+            result = self.bank_service.remove_funds(
+                moniker,
+                amount,
+                transaction_type="withdrawal",
+                description=description,
+                member_moniker=session.get("moniker", ""),
+            )
+        except Exception:
+            logger.exception("Bank withdrawal failed")
+            return {"type": "error", "code": "remove_failed", "message": "Withdrawal failed"}
 
         if result.get("success"):
             return {
@@ -524,20 +601,21 @@ class BankServiceHandler(BaseService):
     async def _handle_history(
         self, session_id: int, message: Dict[str, Any]
     ) -> Dict[str, Any]:
-        session = self.sessions.get_session(session_id)
-        if not session:
-            return {"type": "error", "code": "not_authenticated"}
-
-        moniker = message.get("moniker")
-        if not moniker:
-            return {
-                "type": "error",
-                "code": "invalid_request",
-                "message": "moniker required",
-            }
-
-        limit = message.get("limit", 50)
-        history = self.bank_service.get_history(moniker, limit)
+        error, moniker = self._authorize_account_operation(
+            session_id, "history", message, default_to_session=True
+        )
+        if error:
+            return error
+        assert moniker is not None
+        raw_limit = message.get("limit", 50)
+        if isinstance(raw_limit, bool) or not isinstance(raw_limit, int) or raw_limit < 1:
+            return {"type": "error", "code": "invalid_request", "message": "limit must be a positive integer"}
+        limit = min(raw_limit, 100)
+        try:
+            history = self.bank_service.get_history(moniker, limit)
+        except Exception:
+            logger.exception("Bank history lookup failed")
+            return {"type": "error", "code": "history_failed", "message": "History lookup failed"}
 
         return {
             "type": "bank_history",
@@ -568,8 +646,13 @@ class MessageRouter:
         )
         self.server = server
 
-        self.auth_service = AuthService(args, self.sessions, self.channel_state)
-        self.mailbox_service = MailboxServiceHandler(args, self.sessions)
+        self.domain = PostofficeDomain(args)
+        self.auth_service = AuthService(
+            args, self.sessions, self.channel_state, domain=self.domain
+        )
+        self.mailbox_service = MailboxServiceHandler(
+            args, self.sessions, domain=self.domain
+        )
         self.address_service = AddressServiceHandler(args, self.sessions)
         self.bank_service = BankServiceHandler(args, self.sessions)
         self.channel_service: Optional[ChannelServiceHandler] = None
@@ -596,6 +679,16 @@ class MessageRouter:
             ["subscribe_channel", "unsubscribe_channel", "get_subscriptions"],
         )
 
+        # Background mail polling is opt-in. ``register_all`` is expected to
+        # run inside the server's event loop when ``postoffice.enabled`` is
+        # true; start_service refuses cleanly if called too early.
+        from ..config import get_postoffice_config, load_config
+        from ..services import start_service
+
+        service_config = get_postoffice_config(load_config())
+        if service_config.get("enabled") is True:
+            start_service(service_config)
+
     async def handle_broadcast(
         self, server: Any, websocket: Any, path: str, message: Dict[str, Any]
     ) -> None:
@@ -606,3 +699,9 @@ class MessageRouter:
         """Clean up session on disconnect."""
         channel_unsubscribe_all(self.channel_state, session_id)
         self.sessions.unregister_session(session_id)
+
+    def stop_services(self) -> None:
+        """Stop Postoffice background work during server shutdown."""
+        from ..services import stop_service
+
+        stop_service()

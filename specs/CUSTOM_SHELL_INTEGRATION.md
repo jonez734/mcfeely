@@ -207,7 +207,7 @@ Get version information.
 from postoffice.__main__ import version_postoffice
 
 version = version_postoffice(None)
-print(version)  # "postoffice 1.0.0 - mistermcfeely password management"
+print(version)  # "postoffice 1.0.0 - Cyrus-compatible IMAP client"
 ```
 
 ## Command Handlers
@@ -438,4 +438,3 @@ python -m postoffice startup-check
 - All password operations are validated before execution
 - Access control is enforced at function level
 - Use same key for all members and servers
-

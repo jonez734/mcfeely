@@ -1,5 +1,5 @@
 # startup.py
-# Startup initialization for mistermcfeely password management system
+# Startup initialization for Postoffice password management
 # Sets up encryption keys and validates configuration
 # Can be run directly from bash: python -m postoffice.startup
 
@@ -283,7 +283,7 @@ def check_database_schema(args: Any, verbose: bool = False) -> bool:
 
 def startup(args: Optional[Any] = None, verbose: bool = False) -> bool:
     """
-    Run full startup sequence for mistermcfeely.
+    Run the full Postoffice startup sequence.
 
     Initializes:
     1. Password system configuration
@@ -298,7 +298,7 @@ def startup(args: Optional[Any] = None, verbose: bool = False) -> bool:
         True if startup successful, False otherwise
     """
     if verbose:
-        echo("Starting mistermcfeely password system...", level="debug")
+        echo("Starting Postoffice password system...", level="debug")
 
     # Initialize password system
     if not initialize_password_system(verbose=verbose):
@@ -313,7 +313,7 @@ def startup(args: Optional[Any] = None, verbose: bool = False) -> bool:
                 )
 
     if verbose:
-        echo("✓ mistermcfeely startup complete", level="debug")
+        echo("✓ Postoffice startup complete", level="debug")
     return True
 
 
@@ -383,7 +383,7 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(
-        description="mistermcfeely password system startup and configuration",
+        description="Postoffice password system startup and configuration",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:

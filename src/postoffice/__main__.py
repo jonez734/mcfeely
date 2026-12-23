@@ -6,6 +6,7 @@
 import sys
 import argparse
 import configparser
+import os
 import subprocess
 import termios
 from pathlib import Path
@@ -18,6 +19,8 @@ from bbsengine6.io.inputboolean import inputboolean
 from bbsengine6.io import inputstring
 from bbsengine6 import database, member, util
 from . import startup
+from .dates import format_datestamp
+from .config import load_config as load_postoffice_config
 from .imap_checker import IMAPChecker
 from .tui.message_interface import run as _message_interface_run
 from .tui.cyrus_admin import run as _cyrus_admin_run
@@ -59,7 +62,7 @@ def _notify_run(args, current_user):
         urgency = n.get("urgency", "ROUTINE")
         sender = n.get("sender_moniker", "system") or "system"
         datestamp = n.get("datestamp")
-        when = datestamp.strftime("%Y-%m-%d %H:%M:%S") if datestamp else ""
+        when = format_datestamp(datestamp)
         content = n.get("content", "")
         msg_id = n.get("id")
         echo(f"[{urgency:8}] {when}  from {sender}: {content}")
@@ -173,7 +176,7 @@ def help_postoffice(args: Any) -> str:
         Help text
     """
     return """
-postoffice - mistermcfeely password management system
+Postoffice - Cyrus-compatible IMAP client and mailbox tools
 
 Commands:
   menu                           Interactive menu (default)
@@ -210,7 +213,7 @@ def version_postoffice(args: Any) -> str:
     Returns:
         Version string
     """
-    return "postoffice 1.0.0 - mistermcfeely password management"
+    return "postoffice 1.0.0 - Cyrus-compatible IMAP client"
 
 
 # ============================================================================
@@ -218,60 +221,111 @@ def version_postoffice(args: Any) -> str:
 # ============================================================================
 
 
-def _load_imap_config() -> tuple:
-    """
-    Load IMAP configuration from config files.
+def _load_imap_settings() -> dict[str, Any]:
+    """Load Postoffice client settings (never parse Cyrus' imapd.conf)."""
+    config_path = Path("/etc/postoffice/postoffice.json")
+    try:
+        root = load_postoffice_config(
+            config_file=str(config_path) if config_path.is_file() else None
+        )
+    except Exception as exc:
+        echo(f"Could not load Postoffice configuration: {exc}", level="warning")
+        root = {}
+    section = root.get("postoffice", {}) if isinstance(root, dict) else {}
+    if not isinstance(section, dict):
+        section = {}
+    nested = section.get("imap", {})
+    if not isinstance(nested, dict):
+        nested = {}
+    mailboxes = section.get("mailboxes", [])
+    first_mailbox = mailboxes[0] if isinstance(mailboxes, list) and mailboxes else {}
+    if not isinstance(first_mailbox, dict):
+        first_mailbox = {}
 
-    Priority:
-    1. /etc/postoffice/imapd.conf (system-wide config)
-    2. ~/.postoffice (user development config)
+    settings: dict[str, Any] = {
+        "host": nested.get("host") or section.get("imap_host") or os.environ.get("IMAP_HOST"),
+        "port": nested.get("port") or section.get("imap_port") or os.environ.get("IMAP_PORT"),
+        "use_ssl": nested.get("use_ssl", section.get("imap_use_ssl", True)),
+        "starttls": nested.get("starttls", section.get("imap_starttls", True)),
+        "cafile": nested.get("cafile") or section.get("imap_cafile"),
+        "capath": nested.get("capath") or section.get("imap_capath"),
+        "accept_self_signed": nested.get(
+            "accept_self_signed", section.get("imap_accept_self_signed", False)
+        ),
+    }
+    if not settings["host"]:
+        settings["host"] = first_mailbox.get("host")
+        settings["port"] = settings["port"] or first_mailbox.get("port")
+        settings["use_ssl"] = first_mailbox.get("use_ssl", settings["use_ssl"])
+        settings["starttls"] = first_mailbox.get("starttls", settings["starttls"])
+        settings["cafile"] = settings["cafile"] or first_mailbox.get("cafile")
+        settings["capath"] = settings["capath"] or first_mailbox.get("capath")
+        settings["accept_self_signed"] = first_mailbox.get(
+            "accept_self_signed", settings["accept_self_signed"]
+        )
 
-    Returns:
-        Tuple of (host, port) with defaults if config not found
-    """
-    imap_host = "localhost"
-    imap_port = 993
-
-    # Try system-wide config first (production)
-    system_config_path = Path("/etc/postoffice/imapd.conf")
-    if system_config_path.exists():
+    # Backward-compatible user config only. /etc/postoffice/imapd.conf is
+    # Cyrus server configuration (key: value), not client configuration.
+    legacy_path = Path.home() / ".postoffice"
+    if not settings["host"] and legacy_path.is_file():
+        legacy = configparser.ConfigParser()
         try:
-            config = configparser.ConfigParser()
-            config.read(system_config_path)
-            if config.has_section("imap"):
-                imap_host = config.get("imap", "host", fallback="localhost")
-                imap_port = config.getint("imap", "port", fallback=993)
-            return imap_host, imap_port
-        except Exception:
-            echo_traceback("Error reading system config")
-        return imap_host, imap_port
+            legacy.read(legacy_path)
+            if legacy.has_section("imap"):
+                settings["host"] = legacy.get("imap", "host", fallback=None)
+                settings["port"] = legacy.getint("imap", "port", fallback=None)
+                settings["use_ssl"] = legacy.getboolean("imap", "use_ssl", fallback=True)
+                settings["starttls"] = legacy.getboolean("imap", "starttls", fallback=True)
+                settings["cafile"] = legacy.get("imap", "cafile", fallback=None)
+                settings["capath"] = legacy.get("imap", "capath", fallback=None)
+                settings["accept_self_signed"] = legacy.getboolean(
+                    "imap", "accept_self_signed", fallback=False
+                )
+        except (OSError, configparser.Error, ValueError) as exc:
+            echo(f"Could not read ~/.postoffice: {exc}", level="warning")
 
-    # Fall back to user config for development
-    user_config_path = Path.home() / ".postoffice"
-    if user_config_path.exists():
-        try:
-            config = configparser.ConfigParser()
-            config.read(user_config_path)
-            if config.has_section("imap"):
-                imap_host = config.get("imap", "host", fallback="localhost")
-                imap_port = config.getint("imap", "port", fallback=993)
-        except Exception:
-            echo_traceback("Error reading user config")
+    settings["host"] = settings["host"] or "localhost"
+    try:
+        settings["port"] = int(settings["port"] or (993 if settings["use_ssl"] else 143))
+    except (TypeError, ValueError):
+        settings["port"] = 993 if settings["use_ssl"] else 143
+    return settings
 
-    return imap_host, imap_port
+
+def _apply_imap_settings(args: argparse.Namespace) -> None:
+    settings = _load_imap_settings()
+    for arg_name, setting_name in (
+        ("imaphost", "host"),
+        ("imapport", "port"),
+        ("use_ssl", "use_ssl"),
+        ("starttls", "starttls"),
+        ("cafile", "cafile"),
+        ("capath", "capath"),
+    ):
+        if getattr(args, arg_name, None) is None:
+            setattr(args, arg_name, settings[setting_name])
+    if getattr(args, "accept_self_signed", None) is None:
+        args.accept_self_signed = settings["accept_self_signed"]
+
+
+def _load_imap_config() -> tuple[str, int]:
+    """Compatibility wrapper used by the IMAP connectivity checker."""
+    settings = _load_imap_settings()
+    return str(settings["host"]), int(settings["port"])
 
 
 def handle_imap_check(args: argparse.Namespace) -> bool:
     """Handle imap-check command to verify IMAP server connectivity."""
-    imap_host, imap_port = _load_imap_config()
+    settings = _load_imap_settings()
+    imap_host, imap_port = str(settings["host"]), int(settings["port"])
 
     if hasattr(args, "imaphost") and args.imaphost:
         imap_host = args.imaphost
     if hasattr(args, "imapport") and args.imapport:
         imap_port = args.imapport
 
-    cafile = getattr(args, "cafile", None)
-    capath = getattr(args, "capath", None)
+    cafile = getattr(args, "cafile", None) or settings.get("cafile")
+    capath = getattr(args, "capath", None) or settings.get("capath")
     insecure = getattr(args, "insecure", False)
 
     echo(f"Checking IMAP server at {imap_host}:{imap_port}...", level="info")
@@ -324,7 +378,6 @@ def handle_sasl_password(args: argparse.Namespace) -> int:
         except Exception:
             echo_traceback("Error getting current user")
             return 1
-
     if current_user is None:
         echo("Error: Could not determine current user", level="error")
         return 1
@@ -422,7 +475,7 @@ def handle_sasl_password(args: argparse.Namespace) -> int:
         echo(f"{'moniker':<20} {'enabled':<8} {'updated_by':<20} {'dateupdated'}")
         echo("-" * 80)
         for entry in entries:
-            dateupdated = entry.get("dateupdated") or "never"
+            dateupdated = format_datestamp(entry.get("dateupdated")) or "never"
             echo(
                 f"{entry['member_moniker']:<20} {str(entry['enabled']):<8} "
                 f"{entry['updated_by']:<20} {dateupdated}"
@@ -573,12 +626,13 @@ def handle_menu(args: argparse.Namespace) -> int:
         except Exception:
             echo_traceback("Error getting current user")
             return 1
+    if not current_user:
+        echo("Error: Could not determine current Postoffice member", level="error")
+        return 1
 
     args.loginid = current_user
 
-    imap_host, imap_port = _load_imap_config()
-    args.imaphost = imap_host
-    args.imapport = imap_port
+    _apply_imap_settings(args)
 
     # Check if user has SYSOP flag
     if pool is None:
@@ -727,6 +781,7 @@ def handle_tui(args: argparse.Namespace) -> int:
         return 1
 
     args.loginid = current_user
+    _apply_imap_settings(args)
 
     from bbsengine6 import screen
 
@@ -768,6 +823,10 @@ def handle_notify(args: argparse.Namespace) -> int:
         except Exception:
             echo_traceback("Error getting current user")
             return 1
+
+    if not isinstance(current_user, str) or not current_user:
+        echo("Error: Could not determine current Postoffice member", level="error")
+        return 1
 
     args.loginid = current_user
 
@@ -933,6 +992,10 @@ def handle_addresses(args: argparse.Namespace) -> int:
         except Exception:
             echo_traceback("Error getting current user")
             return 1
+
+    if not isinstance(current_user, str) or not current_user:
+        echo("Error: Could not determine current Postoffice member", level="error")
+        return 1
 
     args.loginid = current_user
     args.issuperuser = is_sysop
@@ -1205,7 +1268,7 @@ def _build_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         prog="python -m postoffice",
-        description="mistermcfeely password management system",
+        description="Postoffice Cyrus-compatible IMAP client",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Commands:
@@ -1226,14 +1289,16 @@ Options:
   --verbose                          Show verbose output
   --help, -h                         Show this help
   --version                          Show version
-  --imaphost HOST                    IMAP host (for imap-check)
-  --imapport PORT                    IMAP port (for imap-check)
-  --cafile PATH                      PEM file of CAs to trust for IMAP TLS (for imap-check)
-  --capath PATH                      Directory of CA certs to trust for IMAP TLS (for imap-check)
+  --imaphost HOST                    IMAP server host (TUI and imap-check)
+  --imapport PORT                    IMAP server port (TUI and imap-check)
+  --imapmailbox NAME                 Start the TUI in this visible mailbox
+  --use-ssl / --no-use-ssl           Use implicit TLS (default: configured, otherwise enabled)
+  --starttls / --no-starttls         Require STARTTLS when implicit TLS is disabled
+  --cafile PATH                      PEM file of additional CA certificates to trust
+  --capath PATH                      Directory of additional CA certificates to trust
   --insecure                         Skip TLS cert verification for IMAP check (DEV ONLY)
   --accept-self-signed / --no-accept-self-signed
-                                     Accept self-signed IMAP certs at runtime
-                                     (poller, TUI, services). Default: enabled.
+                                      Disable IMAP certificate verification (DEV ONLY). Default: disabled.
 
 Examples:
   python -m postoffice                          (runs menu)
@@ -1272,7 +1337,24 @@ Examples:
     parser.add_argument(
         "--imapport",
         type=int,
-        help="IMAP port override (for imap-check)",
+        help="IMAP port override (TUI and imap-check)",
+    )
+    parser.add_argument(
+        "--imapmailbox",
+        type=str,
+        help="Start the TUI in this mailbox visible to the authenticated member",
+    )
+    parser.add_argument(
+        "--use-ssl",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Use implicit TLS (default: configured, otherwise enabled)",
+    )
+    parser.add_argument(
+        "--starttls",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Require STARTTLS on non-implicit-TLS IMAP connections",
     )
     parser.add_argument(
         "--cafile",
@@ -1293,11 +1375,10 @@ Examples:
         "--accept-self-signed",
         dest="accept_self_signed",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=None,
         help=(
-            "Accept self-signed IMAP certificates at runtime (poller, TUI, "
-            "services). Default: enabled. Set --no-accept-self-signed to "
-            "require strict CA verification."
+            "Disable IMAP certificate verification (DEV ONLY). Default: disabled. "
+            "Prefer --cafile/--capath for private CAs."
         ),
     )
     parser.add_argument(

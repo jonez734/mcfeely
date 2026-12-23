@@ -4,6 +4,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 import imaplib
+import ssl
 import sys
 import os
 
@@ -36,12 +37,12 @@ class TestConnectCyrus(unittest.TestCase):
             result = imap_lib.connect_cyrus(mock_args)
 
             self.assertIsNotNone(result)
-            # accept_self_signed=True (default) → unverified ssl_context is passed
+            # Explicit dev opt-in permits an unverified server certificate.
             self.assertEqual(mock_imap.call_count, 1)
             args, kwargs = mock_imap.call_args
             self.assertEqual(args, ("cyrus.example.com", 993))
             self.assertIn("ssl_context", kwargs)
-            self.assertEqual(kwargs["ssl_context"].verify_mode, 0)
+            self.assertEqual(kwargs["ssl_context"].verify_mode, ssl.CERT_NONE)
             self.assertEqual(kwargs["timeout"], 10)
             mock_instance.login.assert_called_once_with("testuser", "testpass")
 
@@ -105,8 +106,11 @@ class TestConnectCyrus(unittest.TestCase):
 
             imap_lib.connect_cyrus(mock_args)
 
-            # accept_self_signed=False → no ssl_context kwarg (default verify)
-            mock_imap.assert_called_once_with("cyrus.example.com", 993, timeout=10)
+            mock_imap.assert_called_once()
+            call_args, call_kwargs = mock_imap.call_args
+            self.assertEqual(call_args, ("cyrus.example.com", 993))
+            self.assertEqual(call_kwargs["timeout"], 10)
+            self.assertEqual(call_kwargs["ssl_context"].verify_mode, ssl.CERT_REQUIRED)
 
     def test_connect_cyrus_with_creds_dict(self):
         """Test connect_cyrus accepts a pre-fetched creds dict directly."""
@@ -125,7 +129,11 @@ class TestConnectCyrus(unittest.TestCase):
             result = imap_lib.connect_cyrus(creds)
 
             self.assertIsNotNone(result)
-            mock_imap.assert_called_once_with("cyrus.example.com", 993, timeout=10)
+            mock_imap.assert_called_once()
+            self.assertEqual(
+                mock_imap.call_args.kwargs["ssl_context"].verify_mode,
+                ssl.CERT_REQUIRED,
+            )
             mock_instance.login.assert_called_once_with("dictuser", "dictpass")
 
     def test_connect_cyrus_with_creds_dict_custom_port(self):
@@ -145,10 +153,11 @@ class TestConnectCyrus(unittest.TestCase):
             result = imap_lib.connect_cyrus(creds)
 
             self.assertIsNotNone(result)
-            mock_imap.assert_called_once_with("cyrus.example.com", 143, timeout=10)
+            mock_imap.assert_called_once()
+            self.assertEqual(mock_imap.call_args.args, ("cyrus.example.com", 143))
 
-    def test_connect_cyrus_accept_self_signed_default_true(self):
-        """accept_self_signed defaults to True when not specified anywhere."""
+    def test_connect_cyrus_verifies_tls_by_default(self):
+        """TLS certificate and hostname validation are enabled by default."""
         mock_args = MagicMock(spec=["imaphost", "imapport", "imapuser", "imappassword"])
         mock_args.imaphost = "cyrus.example.com"
         mock_args.imapport = 993
@@ -160,10 +169,11 @@ class TestConnectCyrus(unittest.TestCase):
             imap_lib.connect_cyrus(mock_args)
             kwargs = mock_imap.call_args.kwargs
             self.assertIn("ssl_context", kwargs)
-            self.assertEqual(kwargs["ssl_context"].verify_mode, 0)
+            self.assertEqual(kwargs["ssl_context"].verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(kwargs["ssl_context"].check_hostname)
 
-    def test_connect_cyrus_accept_self_signed_false_explicit(self):
-        """accept_self_signed=False on args skips the unverified context."""
+    def test_connect_cyrus_accept_self_signed_false_verifies(self):
+        """accept_self_signed=False keeps certificate verification enabled."""
         mock_args = MagicMock()
         mock_args.imaphost = "cyrus.example.com"
         mock_args.imapport = 993
@@ -174,7 +184,10 @@ class TestConnectCyrus(unittest.TestCase):
         with patch("imaplib.IMAP4_SSL") as mock_imap:
             mock_imap.return_value = MagicMock()
             imap_lib.connect_cyrus(mock_args)
-            self.assertNotIn("ssl_context", mock_imap.call_args.kwargs)
+            self.assertEqual(
+                mock_imap.call_args.kwargs["ssl_context"].verify_mode,
+                ssl.CERT_REQUIRED,
+            )
 
     def test_connect_cyrus_accept_self_signed_explicit_kwarg_overrides(self):
         """Explicit accept_self_signed kwarg takes precedence over args."""
@@ -188,10 +201,13 @@ class TestConnectCyrus(unittest.TestCase):
         with patch("imaplib.IMAP4_SSL") as mock_imap:
             mock_imap.return_value = MagicMock()
             imap_lib.connect_cyrus(mock_args, accept_self_signed=False)
-            self.assertNotIn("ssl_context", mock_imap.call_args.kwargs)
+            self.assertEqual(
+                mock_imap.call_args.kwargs["ssl_context"].verify_mode,
+                ssl.CERT_REQUIRED,
+            )
 
-    def test_connect_cyrus_warn_emitted_once(self):
-        """The DEV-only warning is emitted at most once per process."""
+    def test_connect_cyrus_unverified_warning_emitted_once(self):
+        """The explicit development TLS bypass logs one warning per process."""
         mock_args = MagicMock()
         mock_args.imaphost = "cyrus.example.com"
         mock_args.imapport = 993
@@ -201,15 +217,11 @@ class TestConnectCyrus(unittest.TestCase):
 
         with patch("imaplib.IMAP4_SSL") as mock_imap:
             mock_imap.return_value = MagicMock()
-            with patch.object(imap_lib.io, "echo") as mock_echo:
+            with patch.object(imap_lib.logger, "warning") as warn:
                 imap_lib.connect_cyrus(mock_args)
                 imap_lib.connect_cyrus(mock_args)
                 imap_lib.connect_cyrus(mock_args)
-                warning_calls = [
-                    c for c in mock_echo.call_args_list
-                    if c.kwargs.get("level") == "warning"
-                ]
-                self.assertEqual(len(warning_calls), 1)
+                warn.assert_called_once()
 
 
 class TestGetImapCredentials(unittest.TestCase):
@@ -272,7 +284,7 @@ class TestGetImapCredentials(unittest.TestCase):
         mock_args.imapuser = "testuser"
         mock_args.imappassword = None
 
-        with patch("postoffice.password_auth.get_auth_password") as mock_auth:
+        with patch("postoffice.imap_lib._get_auth_password") as mock_auth:
             result = imap_lib.get_imap_credentials(mock_args)
 
             self.assertIsNone(result)
@@ -287,7 +299,7 @@ class TestGetImapCredentials(unittest.TestCase):
         mock_args.imappassword = None
         mock_args.debug = False
 
-        with patch("postoffice.password_auth.get_auth_password") as mock_auth:
+        with patch("postoffice.imap_lib._get_auth_password") as mock_auth:
             mock_auth.return_value = "fallback_password"
 
             result = imap_lib.get_imap_credentials(
@@ -296,6 +308,7 @@ class TestGetImapCredentials(unittest.TestCase):
 
             self.assertIsNotNone(result)
             self.assertEqual(result["password"], "fallback_password")
+            self.assertEqual(result["username"], "testmember")
             mock_auth.assert_called_once_with(
                 mock_args,
                 mailbox_id=None,
@@ -313,7 +326,7 @@ class TestGetImapCredentials(unittest.TestCase):
         mock_args.imappassword = None
         mock_args.debug = False
 
-        with patch("postoffice.password_auth.get_auth_password") as mock_auth:
+        with patch("postoffice.imap_lib._get_auth_password") as mock_auth:
             mock_auth.return_value = None
 
             result = imap_lib.get_imap_credentials(
@@ -331,7 +344,7 @@ class TestGetImapCredentials(unittest.TestCase):
         mock_args.imappassword = None
         mock_args.debug = False
 
-        with patch("postoffice.password_auth.get_auth_password") as mock_auth:
+        with patch("postoffice.imap_lib._get_auth_password") as mock_auth:
             mock_auth.side_effect = Exception("Database error")
 
             result = imap_lib.get_imap_credentials(
@@ -352,7 +365,20 @@ class TestSelectMailbox(unittest.TestCase):
         result = imap_lib.select_mailbox(mock_imap, "shared/support")
 
         self.assertTrue(result)
-        mock_imap.select.assert_called_once_with("shared/support", readonly=True)
+        mock_imap.select.assert_called_once_with('"shared/support"', readonly=True)
+
+    def test_select_mailbox_quotes_spaces_and_escapes(self):
+        mock_imap = MagicMock()
+        mock_imap.select.return_value = ("OK", [b"1"])
+
+        result = imap_lib.select_mailbox(
+            mock_imap, 'Shared Folders/team "A"\\inbox', readonly=True
+        )
+
+        self.assertTrue(result)
+        mock_imap.select.assert_called_once_with(
+            '"Shared Folders/team \\"A\\"\\\\inbox"', readonly=True
+        )
 
     def test_select_mailbox_failure(self):
         """Test mailbox selection fails on error."""

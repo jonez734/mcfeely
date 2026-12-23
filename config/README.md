@@ -1,24 +1,20 @@
-# Cyrus IMAPd Configuration for Mistermcfeely
+# Cyrus IMAPd Configuration Notes for Postoffice
 
-This directory contains a complete, production-ready Cyrus IMAPd configuration for the mistermcfeely IMAP postoffice project.
+This directory contains historical Cyrus IMAP configuration examples associated with the Postoffice package. **It is not a production-ready install bundle:** validate every server option, TLS setting, annotation definition, and SASL procedure against the installed Cyrus version before deployment. The live Postoffice poller does not use Cyrus `notifyd` or an external event bridge.
 
 ## Overview
 
-The mistermcfeely project integrates with Cyrus IMAPd to manage shared mailboxes with real-time notification support. Message claim state is stored using Cyrus's ANNOTATE extension, allowing distributed team members to coordinate on shared inbox messages.
+Postoffice integrates with Cyrus IMAP to read and claim authorized shared mailboxes. The current client prefers ANNOTATE and falls back to IMAP keywords only when the server does not advertise ANNOTATE.
 
-**Key Features Enabled:**
-- ✅ IMAP4rev1 with full RFC compliance
-- ✅ ANNOTATE-EXPERIMENT-1 extension (message metadata)
-- ✅ TLS/SSL encryption (IMAPS on port 993)
-- ✅ Sieve email filtering (timsieved on port 4190)
-- ✅ LMTP delivery integration (with Postfix)
-- ✅ Real-time event notifications (notifyd)
-- ✅ Per-message claim tracking via annotations
-- ✅ Shared mailbox ACLs for team access
+**Topics covered by the examples (not deployment guarantees):**
+- IMAP and IMAPS service examples; the Postoffice client itself requires verified TLS
+- Optional ANNOTATE configuration examples; the checked-in definition file has not been validated against a live server
+- Sieve, LMTP/Postfix, SASL/PAM, and shared-mailbox ACL examples
+- Legacy `notifyd` material, which is not used by the current Postoffice poller
 
 ## Files in This Directory
 
-### Configuration Files (Production-Ready)
+### Historical Configuration Examples (Validate Before Use)
 
 #### 1. **cyrus.conf** - Master Service Configuration
 - Defines all Cyrus daemon processes and services
@@ -35,9 +31,9 @@ imaps       cmd="imapd -s -U 30" listen="imaps" prefork=0 maxchild=100
 lmtp        cmd="lmtpd -U 30" listen="lmtp" prefork=0 maxchild=20
 sieve       cmd="timsieved" listen="sieve" prefork=0 maxchild=10
 # notifyd is commented out in the deployed etc-postoffice/cyrus.conf:35
-# (mcfeely's live deployment polls via the in-process mailbox_poller
+# (Postoffice's live deployment polls via the in-process mailbox_poller
 # in src/postoffice/services/mailbox_poller.py; the event-bridge
-# notifyd path is not deployed. See MCFEELY_CYRUS_IMAP.md for the
+# notifyd path is not deployed. See ../handbook/specs/POSTOFFICE_CYRUS_IMAP.md for the
 # alternative architecture.)
 # notify      cmd="notifyd" listen="/var/lib/imap/notify" prefork=1
 ```
@@ -50,26 +46,18 @@ sieve       cmd="timsieved" listen="sieve" prefork=0 maxchild=10
 - Quotas, limits, and performance tuning
 - Email filtering (Sieve) configuration
 
-**Critical Settings for Mistermcfeely:**
+**Settings requiring version-specific validation for Postoffice:**
 ```conf
 enable_annotate: yes
 annotation_db: twoskip
 annotation_definitions: /etc/postoffice/imapd.annotations
 ```
 
-#### 3. **imapd.annotations** - Annotation Definitions
-- Defines custom per-message metadata schema
-- Three required annotations for message claiming:
+#### 3. **imapd.annotations** - Historical Annotation Definitions
+- The current client stores only the claim owner and timestamp under these compatibility paths:
   - `/vendor/mcfeely/claimed-by` - User who claimed message (HMAC hash)
   - `/vendor/mcfeely/claimed-at` - Claim timestamp (ISO 8601)
-  - `/vendor/mcfeely/claim-notes` - Optional claim reason
-- Six optional annotations for extended functionality:
-  - `/vendor/mcfeely/claim-priority` - Priority level
-  - `/vendor/mcfeely/assigned-team` - Team assignment
-  - `/vendor/mcfeely/custom-metadata` - Third-party integration data
-  - `/vendor/mcfeely/owner-team` - Mailbox owner team
-  - `/vendor/mcfeely/mailbox-sla` - Service level agreement
-  - `/vendor/mcfeely/mailbox-category` - Mailbox type classification
+- Other definitions in the example file are proposals and are not currently consumed by the client.
 
 ### SASL Authentication Files
 
@@ -113,7 +101,7 @@ Comprehensive step-by-step instructions including:
 - Service startup and verification
 - Post-installation testing procedures
 - Troubleshooting guide
-- Integration with mistermcfeely
+- Integration with Postoffice
 - Backup and recovery procedures
 - Performance tuning recommendations
 
@@ -233,7 +221,7 @@ expunge_days: 365  # Never auto-delete
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│              Mistermcfeely Application                   │
+│              Postoffice Application                       │
 │  (IMAP Client, Message Claim Management, Notifications) │
 └────────────────────┬────────────────────────────────────┘
                      │
@@ -300,7 +288,7 @@ setaclown shared/support@example.com cyrus a
 ```
 User "alice" claims message UID 423:
   │
-  ├─ mistermcfeely.imap_client.claim_message()
+   ├─ postoffice.services.postoffice_client.claim_message()
   │  │
   │  └─ ANNOTATE command:
   │     SET UID 423
@@ -327,11 +315,12 @@ User "alice" claims message UID 423:
      └─ Webhook calls external API
 ```
 
-## Environment Variables for Mistermcfeely
+## Environment Variables for Postoffice
 
 ```bash
 # Encryption secret for obfuscating claim hashes (optional)
-export MCFEELY_OBFUSCATE_SECRET="your-shared-secret-key-minimum-32-chars"
+export POSTOFFICE_OBFUSCATE_SECRET="your-shared-secret-key"
+# Legacy MCFEELY_OBFUSCATE_SECRET remains supported for compatibility.
 
 # If not set, uses database password (falls back gracefully)
 # If neither set, uses plain text (for backward compatibility)
@@ -435,8 +424,8 @@ Then create `/usr/local/bin/custom-event-handler` script.
 ## Related Documentation
 
 - **[CYRUS_SETUP.md](CYRUS_SETUP.md)** - Detailed installation and configuration guide
-- **[../README.md](../README.md)** - Mistermcfeely project overview
-- **[../QUICK_REFERENCE.md](../QUICK_REFERENCE.md)** - Mistermcfeely quick reference
+- **[../README.md](../README.md)** - Postoffice package overview
+- **[../specs/POSTOFFICE_QUICK_REFERENCE.md](../specs/POSTOFFICE_QUICK_REFERENCE.md)** - Postoffice quick reference
 - **[Cyrus IMAPd Official Docs](https://www.cyrusimap.org/)** - Upstream documentation
 - **[RFC 3501 (IMAP4rev1)](https://tools.ietf.org/html/rfc3501)** - IMAP protocol specification
 - **[RFC 5423 (IMAP Notifications)](https://tools.ietf.org/html/rfc5423)** - Event notification specification
@@ -445,7 +434,7 @@ Then create `/usr/local/bin/custom-event-handler` script.
 
 For issues with:
 - **Cyrus Installation/Configuration**: See CYRUS_SETUP.md troubleshooting section
-- **Mistermcfeely Integration**: See ../QUICK_REFERENCE.md
+- **Postoffice Integration**: See ../README.md
 - **IMAP Protocol Questions**: Consult RFC 3501 and Cyrus official documentation
 - **This Configuration**: Review the inline comments in cyrus.conf and imapd.conf
 
@@ -454,14 +443,14 @@ For issues with:
 - **Cyrus IMAPd**: 3.0+ (tested with 3.4+)
 - **Sieve**: RFC 5228 compliant (timsieved)
 - **ANNOTATE**: Experimental extension (de facto standard)
-- **Python**: 3.9+ (for mistermcfeely client)
+- **Python**: 3.9+ (for the Postoffice client)
 
 ## License
 
-These configuration files are provided as part of the mistermcfeely project.
+These configuration examples are provided with the Postoffice package.
 
 ---
 
 **Last Updated**: May 21, 2026
-**Maintained By**: mistermcfeely project team
-**Status**: Production Ready
+**Maintained By**: Postoffice maintainers
+**Status**: Reference examples; validate before deployment

@@ -1,8 +1,14 @@
-# MCFeely Notification System Plan
+# Postoffice Notification System Plan
+
+> **Historical design proposal.** Current Postoffice notifications use
+> `bbsengine6.message`; background checks are performed by the in-process
+> mailbox poller with explicit recipients. The old schema and event examples
+> below are not a current deployment recipe and do not imply an `@everyone`
+> default or Cyrus `notifyd` integration.
 
 ## Overview
 
-Create a simple, extensible system for sending notifications from external systems (IMAP, zoidoffice, empyre, murdermotel) to bbsengine6 users, using the bbsengine6.message transport.
+Reference design for Postoffice notifications from IMAP and related systems to bbsengine6 users, using the bbsengine6.message transport.
 
 ## Current State
 

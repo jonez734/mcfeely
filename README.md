@@ -1,20 +1,21 @@
-# Mistermcfeely: IMAP Postoffice with BBS Engine Integration
+# Postoffice: Cyrus-compatible IMAP client
 
-**Mr. McFeely was the postman on Mr. Rogers' Neighborhood**
-
-A basic IMAP client for shared Cyrus mailboxes, integrated with bbsengine6.message and member management. Enables real-time notifications when messages are claimed/unclaimed in shared mailboxes.
+This repository is named `mistermcfeely`; its Python package, executable,
+and documentation use the name **Postoffice**. Postoffice is an IMAP client
+for member-authenticated access to Cyrus shared mailboxes, with BBS Engine
+integration for claim events and notifications.
 
 **⚠️ IMPORTANT:** All database functions in this project use the bbsengine6 **kwargs pattern for connection management. See [CONN_POOL_PATTERN.md](./CONN_POOL_PATTERN.md) for details.
 
 ## Overview
 
-**Purpose:** Manage IMAP mailboxes for bbsengine6 members with shared mailbox support and event-driven notifications.
+**Purpose:** Let BBS members read and claim mail in Cyrus shared mailboxes using their own IMAP identities and Cyrus ACLs.
 
 **Key Features:**
-- **Cyrus IMAP integration** - Manage user and shared mailboxes via IMAP
+- **Cyrus IMAP integration** - List, read, and claim messages in user and shared mailboxes
 - **BBS Engine member system** - Users are looked up from `engine.__member`
 - **SYSOP flag detection** - Auto-detect sysop users via `engine.map_member_flag`
-- **Message tracking** - Track message claims in PostgreSQL (`public.__message`)
+- **Message claims** - Prefer shared Cyrus ANNOTATE values, with an IMAP keyword fallback when ANNOTATE is not advertised
 - **Shared mailboxes** - Multiple users can access team mailboxes
 - **Message routing** - events fire via `bbsengine6.message.send` for consumption by other systems
 
@@ -27,7 +28,7 @@ A basic IMAP client for shared Cyrus mailboxes, integrated with bbsengine6.messa
 | `postoffice.__address` | postoffice | Individual user mailboxes (user.jam) |
 | `postoffice.mailbox_password` | postoffice | Mailbox authentication passwords |
 | `postoffice.shared_mailbox` | postoffice | Shared team mailboxes (shared/support) |
-| `public.__message` | public | Message metadata and claim tracking |
+| `postoffice.__message` | postoffice | Message claim metadata and event tracking |
 
 ### Member Integration
 
@@ -58,8 +59,8 @@ python -m postoffice accounts --issuperuser
 python -m postoffice imap-check --verbose
 ```
 
-If `imap-check` fails with `CERTIFICATE_VERIFY_FAILED` against a
-self-signed local Cyrus cert, three flags are available:
+Connections verify the Cyrus certificate and hostname by default. For a
+private CA, configure `cafile` or `capath`; the checker also supports:
 
 ```bash
 # Trust an additional CA in a PEM file
@@ -75,50 +76,41 @@ python -m postoffice imap-check --insecure
 See [`specs/POSTOFFICE_IMAP_CHECKER_README.md`](./specs/POSTOFFICE_IMAP_CHECKER_README.md)
 for the full reference.
 
-### Self-signed certs at runtime (poller, TUI, services)
+### Runtime IMAP TLS (TUI, poller, services)
 
-The runtime IMAP code paths (the message poller daemon, the TUI reader,
-and the services helpers) connect to Cyrus using Python's default
-SSL context. Against a self-signed local Cyrus cert those connections
-fail with `CERTIFICATE_VERIFY_FAILED` unless one of the following is
-true:
-
-- the system's CA store already trusts the cert, or
-- the cert is installed as a system CA, or
-- the cert is pinned via `MailboxConfig.accept_self_signed = true` (the
-  default).
-
-`accept_self_signed` defaults to `true` so most local / dev setups
-"just work" without extra configuration. Each mailbox in your config
-(`bed.json` `postoffice.mailboxes[*]`, `POSTOFFICE_MAILBOX`, or
-`POSTOFFICE_MAILBOXES` DSNs) can override it:
+Runtime connections use verified TLS. Configure a private CA in
+`bed.json` or `/etc/postoffice/postoffice.json` rather than disabling
+verification:
 
 ```json
 {
   "postoffice": {
+    "imap_host": "cyrus.example.com",
+    "imap_port": 993,
+    "imap_cafile": "/etc/pki/postoffice/cyrus-ca.pem",
     "mailboxes": [
       {
-        "host": "cyrus.local",
-        "username": "support",
+        "host": "cyrus.example.com",
+        "username": "postoffice-poller",
         "password": "...",
-        "use_ssl": true,
-        "accept_self_signed": false
+        "mailbox": "shared/support",
+        "recipients": ["support-team"]
       }
     ]
   }
 }
 ```
 
-Or via the global CLI flag (applies to every connection in this
-process):
+For development only, explicitly disable verification for runtime
+connections:
 
 ```bash
-python -m postoffice --no-accept-self-signed ...
-# (default is --accept-self-signed)
+python -m postoffice --accept-self-signed tui
 ```
 
-Setting `accept_self_signed=false` (or `--no-accept-self-signed`)
-restores strict CA verification — recommended for production.
+`accept_self_signed` defaults to `false`; setting it to `true` or using
+`--accept-self-signed` is vulnerable to man-in-the-middle attacks and is
+for development only. Port 143 connections require STARTTLS before login.
 
 ### User Detection
 
@@ -149,8 +141,9 @@ When accessing account management:
 # Required: Encryption key for password storage
 export POSTOFFICE_PASSWORD_KEY="$(openssl rand -base64 32)"
 
-# Optional: Obfuscation secret for claim flags
-export MCFEELY_OBFUSCATE_SECRET="your-shared-secret-key-here"
+# Optional: opaque shared-mailbox claim identifiers
+export POSTOFFICE_OBFUSCATE_SECRET="your-shared-secret-key-here"
+# Legacy MCFEELY_OBFUSCATE_SECRET remains accepted during migration.
 ```
 
 ### Database Configuration
@@ -162,6 +155,15 @@ python -m postoffice --databasename postoffice --databasehost localhost
 ```
 
 ## Architecture
+
+## First-release scope
+
+Postoffice's first usable workflow is **list mailboxes, read messages, and
+claim or unclaim messages**. Interactive IMAP sessions log in as the BBS
+member, so Cyrus ACLs enforce access. Compose, reply, and forward are not
+part of this release. Cyrus ANNOTATE is preferred when advertised and
+authorized; custom IMAP keywords are used only when ANNOTATE is absent.
+Permission failures are shown, never bypassed by switching storage backends.
 
 ### Data Flow
 
@@ -185,9 +187,9 @@ Store metadata in PostgreSQL
 
 | Module | Purpose | Status |
 |--------|---------|--------|
-| `__main__.py` | CLI entry point, command routing | ✅ Complete |
-| `cyrus_admin.py` | Account and shared mailbox TUI | ✅ Complete |
-| `message_interface.py` | Message viewing and claiming | ✅ Complete |
+| `__main__.py` | Postoffice CLI entry point and command routing | ✅ Complete |
+| `cyrus_admin.py` | Cyrus account and shared mailbox administration | ✅ Complete |
+| `message_interface.py` | Member-authenticated mailbox reading and claims | ✅ Complete |
 | `startup.py` | Encryption key and schema init | ✅ Complete |
 | `imap_checker.py` | IMAP connectivity diagnostics | ✅ Complete |
 
@@ -196,15 +198,16 @@ Store metadata in PostgreSQL
 ### Dependencies
 
 ```bash
-# Install required test dependencies
-pip install cryptography pytest
+# Install the Postoffice package dependencies and pytest
+python -m pip install . pytest
 ```
 
 ### Run Tests
 
 ```bash
-# All tests
-python -m pytest tests/ -v
+# Local unit tests (no production/live Cyrus server required)
+PYTHONPATH=src python -m pytest -q -m "not integration" \
+  --ignore=tests/test_cyrusperms.py
 
 # Specific test file
 python -m pytest tests/test_imap_client.py -v
@@ -230,9 +233,9 @@ with database.connect(args, pool=pool) as conn:
         print(f'Messages: {cur.fetchone()[\"cnt\"]}')"
 ```
 
-## Complete Specification
+## Postoffice documentation
 
-For comprehensive documentation including SQL schema, implementation notes, and API reference, see [`NOTIFYD_SYNC_SPEC.md`](./NOTIFYD_SYNC_SPEC.md).
+For current Cyrus client behavior, see [`handbook/specs/POSTOFFICE_CYRUS_IMAP.md`](./handbook/specs/POSTOFFICE_CYRUS_IMAP.md). The shared TUI/API seam contract is in [`handbook/specs/POSTOFFICE_FRONTEND_SEAM.md`](./handbook/specs/POSTOFFICE_FRONTEND_SEAM.md). For connection diagnostics and Cyrus administration references, see [`specs/POSTOFFICE_IMAP_CHECKER_README.md`](./specs/POSTOFFICE_IMAP_CHECKER_README.md) and [`specs/POSTOFFICE_CYRUS_ADMIN_README.md`](./specs/POSTOFFICE_CYRUS_ADMIN_README.md). Task checklists are indexed in [`handbook/todo/`](./handbook/todo/README.md).
 
 ## Implementation Status
 

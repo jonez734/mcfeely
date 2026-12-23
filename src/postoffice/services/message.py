@@ -3,6 +3,7 @@
 
 import logging
 import string
+import unicodedata
 from typing import List, Optional
 
 from bbsengine6.message import send as message_send
@@ -23,7 +24,7 @@ POSTOFFICE_SENDER_MONIKER = "postoffice"
 #     recipients elsewhere on the BBS terminal.
 #   - {var:valuecolor} (green) for the To:, Subject, and body preview
 #     lines, matching the label/value pattern used throughout
-#     mistermcfeely (mailbox.py, main.py, virtual.py) and the
+#     Postoffice (mailbox.py, main.py, virtual.py) and the
 #     bbsengine6 console.
 #
 # {var:...} tokens are resolved by the client's ``echo()`` machinery
@@ -98,6 +99,22 @@ def _render_template(template: str, **kwargs: str) -> str:
     return SafeFormatter().format(template, **kwargs)
 
 
+def _safe_terminal_field(value: object) -> str:
+    """Keep email-controlled text from injecting BBS markup or terminal controls."""
+    text = str(value or "")
+    bidi_controls = {"RLO", "LRO", "PDF", "RLE", "LRE", "RLI", "LRI", "FSI", "PDI"}
+    text = "".join(
+        char
+        for char in text
+        if char in "\n\r\t"
+        or (
+            unicodedata.category(char) not in {"Cc", "Cs"}
+            and unicodedata.bidirectional(char) not in bidi_controls
+        )
+    )
+    return text.replace("{", "{{").replace("}", "}}")
+
+
 def build_email_payload(
     envelope_bytes: bytes,
     *,
@@ -123,10 +140,10 @@ def build_email_payload(
     parsed = extract_preview(envelope_bytes)
     return _render_template(
         NOTIFICATION_TEMPLATE,
-        sender=parsed["sender"],
-        to=to or "",
-        subject=parsed["subject"],
-        preview=parsed["preview"],
+        sender=_safe_terminal_field(parsed["sender"]),
+        to=_safe_terminal_field(to or ""),
+        subject=_safe_terminal_field(parsed["subject"]),
+        preview=_safe_terminal_field(parsed["preview"]),
     )
 
 
@@ -142,35 +159,31 @@ def notify_new_messages(
         envelopes: List of raw RFC822 envelope byte strings, as
             returned by :func:`postoffice.services.postoffice_client.fetch_envelopes`.
         recipients: BBS monikers and/or ``@<group>`` strings that
-            should receive the notification. Defaults to
-            ``["@everyone"]`` when ``None``. An empty list short-circuits
-            without calling ``bbsengine6.message.send`` at all; this
-            lets a configured mailbox opt out of notifying entirely
-            (e.g. for analytics-only polling).
+            should receive the notification. ``None`` or an empty list
+            means no notification; broadcasts must be configured
+            explicitly and authorized by the message policy.
         to: Optional label for the ``To:`` line in the notification
             body (e.g. the mailbox account that received the message).
 
     Returns:
         Number of notifications successfully sent.
     """
-    if recipients is None:
-        recipients = ["@everyone"]
-
-    # Honor the "don't notify" opt-out up front. bbsengine6.message.send
-    # rejects empty recipients with ValueError, so check here rather
-    # than relying on the downstream exception.
+    # Never infer a broadcast audience from absent configuration.
     if not recipients:
         return 0
 
     sent = 0
     for envelope in envelopes:
         try:
-            message_send(
+            message_id = message_send(
                 notification_type=POSTOFFICE_NOTIFICATION_TYPE,
                 recipients=recipients,
                 template=build_email_payload(envelope, to=to),
                 sender_moniker=POSTOFFICE_SENDER_MONIKER,
             )
+            if not isinstance(message_id, int) or message_id <= 0:
+                logger.warning("notification.notify_new_messages: send returned no message id")
+                continue
             sent += 1
         except Exception as e:
             logger.error(f"notification.notify_new_messages: {e}")

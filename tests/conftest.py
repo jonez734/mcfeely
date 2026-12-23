@@ -1,29 +1,26 @@
 # conftest.py
-# pytest configuration for jam mailbox integration tests
-# Reads passwords from environment variables so getpass doesn't block pytest.
-#
-# Usage:
-#   CYRUS_ADMIN_PASSWORD=... JAM_IMAP_PASSWORD=... python -m pytest tests/test_jam_mailbox_integration.py -v
-#
-# To skip interactive prompts entirely, ensure both env vars are set.
-# Checks for a running venv at /home/opencode/.venv to avoid nested activation.
+# Pytest configuration for Postoffice.
+# Tests use the Python interpreter that launched pytest; activate any venv
+# normally and invoke `python -m pytest` from it.
 
 import os
 
+# These are manual, credentialed Cyrus probes rather than pytest unit tests.
+# `collect_ignore` is a pytest conftest global, not a pyproject config option.
+collect_ignore = [
+    "imap_test_admin.py",
+    "imap_test_create_folder.py",
+    "imap_test_create_mailbox_with_acl.py",
+    "imap_test_delete_mailbox.py",
+    "imap_test_list_mailboxes.py",
+    "imap_test_list_messages.py",
+    "imap_test_login.py",
+    "imap_test_send.py",
+    "testimap.py",
+]
+
 os.environ.setdefault("JAM_IMAP_PASSWORD", "")
 os.environ.setdefault("CYRUS_ADMIN_PASSWORD", "")
-
-
-def pytest_configure(config):
-    venv_path = "/home/opencode/.venv"
-    active = os.environ.get("VIRTUAL_ENV", "")
-    if active and active != venv_path:
-        import warnings
-
-        warnings.warn(
-            f"Non-standard venv active ({active}). Tests expect {venv_path}.",
-            UserWarning,
-        )
 
 
 def pytest_addoption(parser):

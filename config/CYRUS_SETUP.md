@@ -1,4 +1,13 @@
-# Cyrus IMAPd Configuration for Mistermcfeely
+# Cyrus IMAPd Configuration Reference for Postoffice
+
+> This is a historical server-setup reference, not an installer. The
+> current Postoffice client connects with verified TLS, member credentials,
+> and Cyrus ACLs. Validate server settings against the installed Cyrus
+> version before applying them. Do not copy the quick-start configuration
+> wholesale into production; the examples include historical SASL and event
+> bridge options, and the annotation definitions have not been verified on a
+> live server. Current client requirements and validation limits are in
+> `../handbook/specs/POSTOFFICE_CYRUS_IMAP.md`.
 
 > **Note [2026-10-09]:** This is the surviving config/ doc after
 > the 3-file event-handler consolidation. The following
@@ -8,7 +17,7 @@
 >   is preserved as the "Event Notification for Monitoring"
 >   section below.
 > - `config/INSTALLATION_SUMMARY.txt` (570 lines): a prose
->   summary of the deploy; the "MISTERMCFEELY NOTIFYD_CLIENT
+>   summary of the deploy; the "POSTOFFICE NOTIFYD_CLIENT
 >   INTEGRATION" section (lines 467-487) was the only
 >   event-bridge-specific content and is also covered below.
 > - `config/QUICK_DEPLOY.txt` (324 lines): a step-by-step
@@ -17,8 +26,8 @@
 >   below.
 >
 > The "Event Notification for Monitoring" section below
-> describes the `mcfeely-notify` external-event-bridge
-> architecture. The production mcfeely deployment does
+> describes the legacy `mcfeely-notify` external-event-bridge
+> architecture. The production Postoffice deployment does
 > **not** use this architecture; the live system polls
 > via the in-process `mailbox_poller` in
 > `src/postoffice/services/mailbox_poller.py`, and the
@@ -30,7 +39,7 @@
 > reference for the alternative architecture and for
 > operators who want to switch.
 
-This directory contains complete Cyrus IMAPd configuration files for the mistermcfeely IMAP postoffice project.
+This directory contains Cyrus IMAPd configuration examples for the Postoffice package.
 
 ## Files Included
 
@@ -205,7 +214,7 @@ This creates:
 - `/var/lib/imap/seen.db` - Seen state for users
 - `/var/lib/imap/subscription.db` - User subscriptions
 - `/var/lib/imap/duplicate.db` - Duplicate delivery detection
-- `/var/lib/imap/annotation.db` - Message annotations (for mistermcfeely)
+- `/var/lib/imap/annotation.db` - Message annotations (for Postoffice)
 
 ### 9. Start Cyrus IMAPd
 
@@ -318,7 +327,7 @@ global_sieve_scripts: /var/lib/imap/global_scripts
 > live mailbox_poller. This section is preserved as a
 > reference for the alternative architecture.
 
-To enable real-time event notifications for mistermcfeely monitoring:
+To enable the historical external event bridge for Postoffice monitoring:
 
 Modify `/etc/postoffice/imapd.conf`:
 ```conf
@@ -336,8 +345,8 @@ Create the notification handler at `/usr/local/bin/mcfeely-notify`:
 
 ```bash
 #!/usr/bin/env python3
-# mcfeely-notify - Custom event handler for mistermcfeely
-# Receives RFC 5423 events from Cyrus and routes to mistermcfeely
+# mcfeely-notify - Legacy event handler name retained for compatibility
+# Receives RFC 5423 events from Cyrus and routes to Postoffice
 
 import sys
 import json
@@ -377,7 +386,7 @@ except:
 if not mailbox or not mailbox.startswith('shared/'):
     sys.exit(0)
 
-# Log to syslog for mistermcfeely monitoring
+# Log to syslog for Postoffice monitoring
 import syslog
 syslog.openlog('mcfeely-notify', syslog.LOG_PID, syslog.LOG_MAIL)
 syslog.syslog(f"Event: {event_class} Mailbox: {mailbox} UID: {event_data.get('uid')}")
@@ -588,13 +597,14 @@ openssl rsa -in /etc/pki/cyrus/imapd.pem -noout -modulus | openssl md5
 # MD5 hashes should match
 ```
 
-## Integration with Mistermcfeely
+## Integration with Postoffice
 
 Once Cyrus is running and verified:
 
-1. **Set environment variables for mistermcfeely**:
+1. **Set environment variables for Postoffice**:
 ```bash
-export MCFEELY_OBFUSCATE_SECRET="your-secret-key-for-claim-hash"
+export POSTOFFICE_OBFUSCATE_SECRET="your-secret-key-for-claim-hash"
+# Legacy MCFEELY_OBFUSCATE_SECRET remains supported.
 ```
 
 2. **Configure notification routing in database**:
@@ -607,15 +617,16 @@ VALUES
   ('shared/%', 'message-claimed', NULL, 'admin', 'IMPORTANT');
 ```
 
-3. **Start mistermcfeely monitoring**:
+3. **Use the Postoffice CLI** (member IMAP credentials come from Postoffice config):
 ```bash
-python3 -m mistermcfeely.startup
+python3 -m postoffice imap-check
+python3 -m postoffice --imapmailbox shared/support tui
 ```
 
 4. **Test claim operation**:
 ```bash
-# Claim a message
-python3 -m mistermcfeely.imap_client --mailbox shared/support@localhost claim 1 alice
+# Open the shared mailbox in the Postoffice TUI and choose a message to claim.
+python3 -m postoffice --imapmailbox shared/support tui
 
 # Verify annotation was set
 cyradm -u cyrus localhost << 'CYRADM'
@@ -681,7 +692,7 @@ cache_aggressive: yes
 # Increase cache timeout
 cache_timeout: 30
 
-# Reduce polling interval in mistermcfeely monitoring config
+# Reduce polling interval in Postoffice monitoring config
 imap_poll_interval_seconds: 5  # More frequent checks
 ```
 
@@ -703,5 +714,4 @@ annotation_db_path: /var/spool/imap/annotation.db
 For more information:
 - [Cyrus IMAPd Documentation](https://cyrus.example.com/docs)
 - [RFC 5423 - IMAP4 Notifications](https://tools.ietf.org/html/rfc5423)
-- [mistermcfeely Project](../README.md)
-
+- [Postoffice package](../README.md)

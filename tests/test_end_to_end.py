@@ -7,6 +7,8 @@ import sys
 import base64
 import unittest
 import json
+from contextlib import nullcontext
+from types import SimpleNamespace
 from unittest.mock import Mock, MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -111,27 +113,40 @@ class TestEndToEndClaimFlow(unittest.TestCase):
         """Test complete claim message flow."""
         mock_imap = MagicMock()
         mock_imap_class.return_value = mock_imap
+        mock_imap.select.return_value = ("OK", [b"123"])
         mock_fire_event.return_value = True
 
         mock_conn = MockConnection()
         mock_args = Mock()
         mock_args.debug = True
 
-        result = postoffice_client.claim_message(
-            self.args,
-            mailbox_name="shared/support@example.com",
-            message_uid=423,
-            actor_moniker="alice",
-            message_id="<msg123@example.com>",
-            message_from="user@example.com",
-            message_subject="Help needed",
-            imap_conn=mock_imap,
-            conn=mock_conn,
-        )
+        with patch(
+            "postoffice.services.postoffice_client._claim_lock",
+            return_value=nullcontext(),
+        ), patch(
+            "postoffice.services.postoffice_client.imap_lib.get_uidvalidity",
+            return_value=99,
+        ), patch(
+            "postoffice.services.postoffice_client.imap_lib.set_claim_state",
+            return_value=SimpleNamespace(claimed_at="20261222T123000Z"),
+        ) as set_claim_state:
+            result = postoffice_client.claim_message(
+                self.args,
+                mailbox_name="shared/support@example.com",
+                message_uid=423,
+                actor_moniker="alice",
+                message_id="<msg123@example.com>",
+                message_from="user@example.com",
+                message_subject="Help needed",
+                imap_conn=mock_imap,
+                conn=mock_conn,
+            )
 
         self.assertTrue(result)
-        mock_imap.select.assert_called_once_with("shared/support@example.com")
-        mock_imap.store.assert_called_once()
+        mock_imap.select.assert_called_once_with(
+            '"shared/support@example.com"', readonly=False
+        )
+        self.assertEqual(set_claim_state.call_args.args[1], 423)
         mock_fire_event.assert_called_once()
 
         call_args = mock_fire_event.call_args
@@ -145,22 +160,35 @@ class TestEndToEndClaimFlow(unittest.TestCase):
         """Test complete unclaim message flow."""
         mock_imap = MagicMock()
         mock_imap_class.return_value = mock_imap
+        mock_imap.select.return_value = ("OK", [b"123"])
         mock_fire_event.return_value = True
 
         mock_conn = MockConnection()
 
-        result = postoffice_client.unclaim_message(
-            self.args,
-            mailbox_name="shared/support@example.com",
-            message_uid=423,
-            actor_moniker="alice",
-            imap_conn=mock_imap,
-            conn=mock_conn,
-        )
+        with patch(
+            "postoffice.services.postoffice_client._claim_lock",
+            return_value=nullcontext(),
+        ), patch(
+            "postoffice.services.postoffice_client.imap_lib.get_uidvalidity",
+            return_value=99,
+        ), patch(
+            "postoffice.services.postoffice_client.imap_lib.clear_claim_state",
+            return_value=True,
+        ) as clear_claim_state:
+            result = postoffice_client.unclaim_message(
+                self.args,
+                mailbox_name="shared/support@example.com",
+                message_uid=423,
+                actor_moniker="alice",
+                imap_conn=mock_imap,
+                conn=mock_conn,
+            )
 
         self.assertTrue(result)
-        call_args = mock_imap.store.call_args[0]
-        self.assertIn("-FLAGS", call_args[1])
+        mock_imap.select.assert_called_once_with(
+            '"shared/support@example.com"', readonly=False
+        )
+        self.assertEqual(clear_claim_state.call_args.args[1], 423)
 
     @patch("postoffice.message_client.fire_event")
     def test_fire_new_message_event(self, mock_fire_event):

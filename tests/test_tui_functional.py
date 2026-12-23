@@ -2,6 +2,7 @@
 # Tests for functional TUI modules (address_manager, address_domain, address, projects, etc.)
 
 import unittest
+import re
 from unittest.mock import MagicMock, patch
 import sys
 import os
@@ -9,6 +10,11 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from postoffice.tui import address_manager, address_domain, address, projects
+
+
+def _plain_help_text(text):
+    """Remove the single-key mnemonic decoration before checking menu words."""
+    return re.sub(r"\(([a-z])\)", r"\1", text, flags=re.IGNORECASE)
 
 
 class TestAddressManager(unittest.TestCase):
@@ -28,13 +34,13 @@ class TestAddressManager(unittest.TestCase):
         """Test _help() returns a string with menu options."""
         result = address_manager._help()
         self.assertIsInstance(result, str)
-        self.assertIn("domains", result)
+        self.assertIn("domains", _plain_help_text(result))
 
     def test_settings_help_returns_string(self):
         """Test _settings_help() returns a string."""
         result = address_manager._settings_help()
         self.assertIsInstance(result, str)
-        self.assertIn("generate", result)
+        self.assertIn("generate", _plain_help_text(result))
 
     def test_sanitize_domain_replaces_dots_and_dashes(self):
         """Test _sanitize_domain() replaces dots and dashes with underscores."""
@@ -115,7 +121,7 @@ class TestAddressDomain(unittest.TestCase):
         """Test _help() returns a string."""
         result = address_domain._help()
         self.assertIsInstance(result, str)
-        self.assertIn("list", result)
+        self.assertIn("list", _plain_help_text(result))
 
 
 class TestAddress(unittest.TestCase):
@@ -125,7 +131,7 @@ class TestAddress(unittest.TestCase):
         """Test _help() returns a string."""
         result = address._help()
         self.assertIsInstance(result, str)
-        self.assertIn("list", result)
+        self.assertIn("list", _plain_help_text(result))
 
     def test_local_part_pattern_valid(self):
         """Test LOCAL_PART_PATTERN matches valid local parts."""
@@ -154,7 +160,7 @@ class TestProjects(unittest.TestCase):
         """Test _help() returns a string."""
         result = projects._help()
         self.assertIsInstance(result, str)
-        self.assertIn("list", result)
+        self.assertIn("list", _plain_help_text(result))
 
     def test_show_help_calls_echo(self):
         """Test _show_help() calls echo."""

@@ -9,6 +9,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from postoffice.tui.message_interface import MessageInterface
+from bbsengine6.menu_next import Choice
 
 
 class TestMessageInterfaceNonAdmin(unittest.TestCase):
@@ -43,103 +44,64 @@ class TestMessageInterfaceNonAdmin(unittest.TestCase):
 
         self.assertTrue(iface.is_sysop)
 
-    def test_connect_imap_passes_args_not_string(self):
-        """Test _connect_imap passes args object, not user string, to get_imap_credentials.
+    def test_list_flow_uses_typed_seam_requests(self):
+        from bbsengine6.seam.results import success
+        from postoffice.requests import ListMailboxesRequest, ListMessagesRequest
 
-        This is the critical regression test: the bug was that
-        get_imap_credentials was called with self.current_user (a string)
-        instead of self.args (the bbsengine6 args object). Without the args
-        object, get_imap_credentials couldn't access args.imaphost/imapuser
-        settings needed for the password lookup fallback.
-        """
-        with patch("postoffice.tui.message_interface.imap_lib") as mock_imap_lib:
-            mock_creds = {
-                "host": "mail.example.com",
-                "port": 993,
-                "username": "testuser",
-                "password": "fallback_pass",
-            }
-            mock_imap_lib.get_imap_credentials.return_value = mock_creds
-            mock_imap_lib.connect_cyrus.return_value = MagicMock()
+        domain = MagicMock()
+        domain.subscribe.return_value = 5
+        domain.read.return_value = []
+        domain.request.side_effect = [
+            success({"mailboxes": [{"name": "INBOX"}]}),
+            success({"mailbox": "INBOX", "uidvalidity": 7, "messages": []}),
+        ]
+        iface = MessageInterface(self.mock_args, domain=domain)
+        with patch.object(iface, "_show_message_list"):
+            iface._list_messages()
+        requests = [call.args[0] for call in domain.request.call_args_list]
+        self.assertIsInstance(requests[0], ListMailboxesRequest)
+        self.assertEqual(requests[0].moniker, "testuser")
+        self.assertIsInstance(requests[1], ListMessagesRequest)
+        self.assertEqual(requests[1].mailbox_name, "INBOX")
+        self.assertEqual(iface.uidvalidity, 7)
 
-            iface = MessageInterface(self.mock_args)
-            iface._connect_imap()
+    def test_claim_action_uses_typed_seam_request(self):
+        from bbsengine6.seam.results import success
+        from postoffice.requests import ClaimMessageRequest
 
-            mock_imap_lib.get_imap_credentials.assert_called_once()
-            call_args = mock_imap_lib.get_imap_credentials.call_args
+        domain = MagicMock()
+        domain.subscribe.return_value = 5
+        domain.read.return_value = []
+        domain.request.return_value = success(
+            {"claim": {"claimed": True, "claimed_by": "hash", "claimed_at": "20261222T123000Z"}},
+            message="Message claimed",
+        )
+        iface = MessageInterface(self.mock_args, domain=domain)
+        iface.current_mailbox = "shared/support"
+        iface._claim_message({"uid": 17, "claimed": False})
+        request = domain.request.call_args.args[0]
+        self.assertIsInstance(request, ClaimMessageRequest)
+        self.assertEqual(request.mailbox_name, "shared/support")
+        self.assertEqual(request.uid, 17)
 
-            self.assertIs(call_args[0][0], self.mock_args)
-            self.assertEqual(call_args[1]["member_moniker"], "testuser")
+    def test_command_menu_uses_line_mode(self):
+        iface = MessageInterface(self.mock_args)
+        with patch("postoffice.tui.message_interface.read_menu", return_value=Choice("x")) as read_menu, \
+             patch("postoffice.tui.message_interface.echo"):
+            self.assertEqual(iface.run(), 0)
+        self.assertEqual(read_menu.call_args.kwargs["mode"], "line")
 
-    def test_connect_imap_with_direct_password(self):
-        """Test _connect_imap succeeds when direct password is available."""
-        self.mock_args.imappassword = "direct_password"
-
-        with patch("postoffice.tui.message_interface.imap_lib") as mock_imap_lib:
-            mock_creds = {
-                "host": "mail.example.com",
-                "port": 993,
-                "username": "testuser",
-                "password": "direct_password",
-            }
-            mock_imap_lib.get_imap_credentials.return_value = mock_creds
-            mock_imap_lib.connect_cyrus.return_value = MagicMock()
-
-            iface = MessageInterface(self.mock_args)
-            result = iface._connect_imap()
-
-            self.assertIsNotNone(result)
-
-    def test_connect_imap_returns_none_when_no_credentials(self):
-        """Test _connect_imap returns None when credentials not available."""
-        with patch("postoffice.tui.message_interface.imap_lib") as mock_imap_lib:
-            mock_imap_lib.get_imap_credentials.return_value = None
-
-            with patch("postoffice.tui.message_interface.echo"):
-                iface = MessageInterface(self.mock_args)
-                result = iface._connect_imap()
-
-                self.assertIsNone(result)
-
-    def test_connect_imap_uses_fallback_password_system(self):
-        """Test _connect_imap falls back to password system when direct pass missing."""
-        self.mock_args.imappassword = None
-
-        with patch("postoffice.tui.message_interface.imap_lib") as mock_imap_lib:
-            mock_creds = {
-                "host": "mail.example.com",
-                "port": 993,
-                "username": "testuser",
-                "password": "from_password_system",
-            }
-            mock_imap_lib.get_imap_credentials.return_value = mock_creds
-            mock_imap_lib.connect_cyrus.return_value = MagicMock()
-
-            iface = MessageInterface(self.mock_args)
-            iface._connect_imap()
-
-            mock_imap_lib.get_imap_credentials.assert_called_once()
-            self.assertEqual(
-                mock_imap_lib.get_imap_credentials.call_args[1]["member_moniker"],
-                "testuser",
+    def test_email_selection_uses_menu_next_listbox_mode(self):
+        iface = MessageInterface(self.mock_args)
+        with patch(
+            "postoffice.tui.message_interface.read_menu",
+            return_value=Choice("a", result=("item", 123)),
+        ) as read_menu:
+            selected = iface._read_listbox_page(
+                "Messages", "Message: ", [("123 sender subject", 123)]
             )
-
-    def test_connect_imap_connects_using_creds_dict(self):
-        """Test _connect_imap passes creds dict to connect_cyrus."""
-        with patch("postoffice.tui.message_interface.imap_lib") as mock_imap_lib:
-            mock_creds = {
-                "host": "mail.example.com",
-                "port": 993,
-                "username": "testuser",
-                "password": "some_pass",
-            }
-            mock_imap_lib.get_imap_credentials.return_value = mock_creds
-            mock_imap_lib.connect_cyrus.return_value = MagicMock()
-
-            iface = MessageInterface(self.mock_args)
-            iface._connect_imap()
-
-            mock_imap_lib.connect_cyrus.assert_called_once_with(mock_creds)
+        self.assertEqual(selected, 123)
+        self.assertEqual(read_menu.call_args.kwargs["mode"], "listbox")
 
     def test_no_current_user_returns_error(self):
         """Test run() returns 1 when current_user cannot be determined."""

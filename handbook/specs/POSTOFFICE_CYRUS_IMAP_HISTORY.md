@@ -1,12 +1,27 @@
-# MCFeely Cyrus IMAPd Implementation Plan
+# Postoffice Cyrus IMAP — Historical Long-Form Reference
+
+> Canonical archive location: `handbook/specs/POSTOFFICE_CYRUS_IMAP_HISTORY.md`.
+
+> This is a preserved legacy design document, not a current deployment guide.
+> It contains superseded `postoffice-authd`, CLI, configuration, and IMAP
+> examples. For current behavior use [`POSTOFFICE_CYRUS_IMAP.md`](POSTOFFICE_CYRUS_IMAP.md);
+> validate any server-side example against the installed Cyrus release.
 
 ## Overview
 
-This document describes how to implement MCFeely using Cyrus IMAPd as the mail server, leveraging its native ANNOTATE extension for per-message metadata storage.
+This reference describes Cyrus IMAP integration for the Postoffice package. The project directory remains `mistermcfeely`.
+
+> **Implementation status:** The Postoffice client uses the standard
+> `imaplib` transport, member-authenticated sessions, UID operations,
+> verified TLS, and menu_next for commands and message selection. Shared
+> claims use Cyrus ANNOTATE when advertised and authorized, with an IMAP
+> keyword fallback when the capability is absent. Historical configuration
+> examples below are not a production runbook; validate them against the
+> installed Cyrus version before deployment.
 
 ## Current Setup
 
-See [POSTOFFICE_IMAP_SETUP.md](./POSTOFFICE_IMAP_SETUP.md) for the current working configuration.
+See [POSTOFFICE_CYRUS_IMAP.md](./POSTOFFICE_CYRUS_IMAP.md) for the supported client contract.
 
 ## Authentication Architecture
 
@@ -178,7 +193,7 @@ systemctl start cyrus-imapd
 
 ## Postfix Configuration
 
-See [MCFEELY_POSTFIX.md](../MCFEELY_POSTFIX.md) for detailed Postfix configuration.
+See [POSTOFFICE_POSTFIX.md](POSTOFFICE_POSTFIX.md) for Postfix configuration notes.
 
 ### Quick Setup
 
@@ -417,7 +432,7 @@ setacl user.help charlie lrsdwa
 
 ## Sieve Configuration
 
-See [MCFEELY_SIEVE.md](../MCFEELY_SIEVE.md) for detailed Sieve configuration and claim header insertion strategies.
+Sieve configuration and claim-header insertion are not part of the current read-and-claim scope.
 
 ## Real-time Events with notifyd
 

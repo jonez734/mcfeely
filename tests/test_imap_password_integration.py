@@ -7,6 +7,7 @@ import base64
 import unittest
 from unittest.mock import Mock, MagicMock, patch
 import imaplib
+import ssl
 
 # Add src to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -55,7 +56,7 @@ class TestIMAPCredentialRetrieval(unittest.TestCase):
 
         self.assertEqual(creds["port"], 993)
 
-    @patch("postoffice.password_auth.get_auth_password")
+    @patch("postoffice.imap_lib._get_auth_password")
     def test_get_imap_credentials_fallback_to_password_system(self, mock_get_auth):
         """Test fallback to password system when direct password missing."""
         self.args.imaphost = "mail.example.com"
@@ -73,9 +74,10 @@ class TestIMAPCredentialRetrieval(unittest.TestCase):
 
         self.assertIsNotNone(creds)
         self.assertEqual(creds["password"], "system_password")
+        self.assertEqual(creds["username"], "alice")
         mock_get_auth.assert_called_once()
 
-    @patch("postoffice.password_auth.get_auth_password")
+    @patch("postoffice.imap_lib._get_auth_password")
     def test_get_imap_credentials_fallback_failure(self, mock_get_auth):
         """Test when password system also fails."""
         self.args.imaphost = "mail.example.com"
@@ -144,11 +146,15 @@ class TestIMAPConnectionWithPasswordSystem(unittest.TestCase):
         result = imap_lib.connect_cyrus(self.args)
 
         self.assertIsNotNone(result)
-        mock_imap_class.assert_called_once_with("mail.example.com", 993, timeout=10)
+        mock_imap_class.assert_called_once()
+        self.assertEqual(
+            mock_imap_class.call_args.kwargs["ssl_context"].verify_mode,
+            ssl.CERT_REQUIRED,
+        )
         mock_imap.login.assert_called_once_with("mailuser", "direct_password")
 
     @patch("imaplib.IMAP4_SSL")
-    @patch("postoffice.password_auth.get_auth_password")
+    @patch("postoffice.imap_lib._get_auth_password")
     def test_connect_cyrus_with_password_system(self, mock_get_auth, mock_imap_class):
         """Test IMAP connection using password system fallback."""
         mock_imap = MagicMock()
@@ -167,7 +173,7 @@ class TestIMAPConnectionWithPasswordSystem(unittest.TestCase):
         )
 
         self.assertIsNotNone(result)
-        mock_imap.login.assert_called_once_with("mailuser", "system_password")
+        mock_imap.login.assert_called_once_with("alice", "system_password")
 
     @patch("imaplib.IMAP4_SSL")
     def test_connect_cyrus_login_error(self, mock_imap_class):
@@ -232,7 +238,7 @@ class TestIMAPConnectionFlow(unittest.TestCase):
             del os.environ["POSTOFFICE_PASSWORD_KEY"]
 
     @patch("imaplib.IMAP4_SSL")
-    @patch("postoffice.password_auth.get_auth_password")
+    @patch("postoffice.imap_lib._get_auth_password")
     def test_shared_mailbox_member_password_flow(
         self, mock_get_auth, mock_imap_class
     ):
@@ -261,15 +267,15 @@ class TestIMAPConnectionFlow(unittest.TestCase):
         self.assertIsNotNone(result)
         mock_get_auth.assert_called_once_with(
             self.args,
-            mailbox_id=1,
+            mailbox_id=None,
             member_moniker="alice",
             password_type="inbound",
             requester_moniker="alice",
         )
-        mock_imap.login.assert_called_once_with("support", "alice_mailbox_password")
+        mock_imap.login.assert_called_once_with("alice", "alice_mailbox_password")
 
     @patch("imaplib.IMAP4_SSL")
-    @patch("postoffice.password_auth.get_auth_password")
+    @patch("postoffice.imap_lib._get_auth_password")
     def test_personal_account_password_flow(self, mock_get_auth, mock_imap_class):
         """
         Test realistic flow: connect to personal IMAP account.
@@ -294,7 +300,7 @@ class TestIMAPConnectionFlow(unittest.TestCase):
         )
 
         self.assertIsNotNone(result)
-        mock_imap.login.assert_called_once_with("bob@gmail.com", "bob_personal_password")
+        mock_imap.login.assert_called_once_with("bob", "bob_personal_password")
 
 
 if __name__ == "__main__":

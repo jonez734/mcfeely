@@ -1,5 +1,11 @@
 # Postoffice Module Quick Reference
 
+> **Historical inventory, not the source of truth for current behavior.** File
+> counts, module locations, and some examples below predate recent client and
+> seam work. Use [`POSTOFFICE_CYRUS_IMAP.md`](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md) for the
+> current IMAP contract and [`POSTOFFICE_FRONTEND_SEAM.md`](../handbook/specs/POSTOFFICE_FRONTEND_SEAM.md)
+> for current front-end/domain integration.
+
 > **Note [2026-10-09]:** This is the surviving `POSTOFFICE_*`
 > spec in this repo. The following sibling specs were deleted
 > on 2026-10-09 as duplicative:
@@ -349,12 +355,12 @@ start_service({
             "mailbox": "INBOX",     # default
             "use_ssl": True,        # default
             "port": 993,            # default for use_ssl=True
-            # Optional: who to notify. Defaults to ["@everyone"] when absent.
+            # Optional: explicit BBS recipients. Missing means notifications off.
             # Set to [] to disable notifications for this mailbox while
             # still polling (e.g. for analytics).
             "recipients": ["@support", "alice", "bob"],
         },
-        # A mailbox with no "recipients" key keeps the @everyone fallback.
+        # A mailbox with no "recipients" key does not broadcast to everyone.
         {
             "host": "imap.example.com",
             "username": "shared@example.com",
@@ -543,9 +549,10 @@ from postoffice.message_client import get_obfuscate_secret
 
 secret = get_obfuscate_secret(args)
 # Checks:
-# 1. MCFEELY_OBFUSCATE_SECRET env var
-# 2. args.databasepassword
-# 3. None (no obfuscation)
+# 1. POSTOFFICE_OBFUSCATE_SECRET env var
+# 2. Legacy MCFEELY_OBFUSCATE_SECRET env var
+# 3. args.databasepassword
+# 4. None (legacy plain-text fallback)
 ```
 
 ### Verifying Claim Flag
@@ -790,4 +797,3 @@ if getattr(args, "debug", False):
 - **ENCRYPTION_KEY_MANAGEMENT.md** - Key distribution and setup
 - **PASSWORD_SYSTEMS_EXPLAINED.md** - Password storage architecture
 - **CONN_POOL_PATTERN.md** - Database connection pooling
-

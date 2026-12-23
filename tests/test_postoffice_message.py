@@ -51,23 +51,23 @@ class TestBuildEmailPayload(unittest.TestCase):
     def test_notification_sender_moniker(self):
         """notify_new_messages uses postoffice as sender_moniker."""
         from postoffice.services.message import notify_new_messages
-        with patch("postoffice.services.message.message_send") as mock_send:
-            notify_new_messages([_envelope("a@b.c", "Test", "Body.")])
+        with patch("postoffice.services.message.message_send", return_value=42) as mock_send:
+            notify_new_messages([_envelope("a@b.c", "Test", "Body.")], recipients=["alice"])
         call_kwargs = mock_send.call_args.kwargs
         self.assertEqual(call_kwargs["sender_moniker"], "postoffice")
 
-    def test_notification_recipient_is_everyone(self):
-        """notify_new_messages sends to @everyone by default."""
+    def test_notification_requires_explicit_recipients(self):
+        """Missing recipients never imply a privileged broadcast."""
         from postoffice.services.message import notify_new_messages
         with patch("postoffice.services.message.message_send") as mock_send:
-            notify_new_messages([_envelope("a@b.c", "Test", "Body.")])
-        call_kwargs = mock_send.call_args.kwargs
-        self.assertEqual(call_kwargs["recipients"], ["@everyone"])
+            sent = notify_new_messages([_envelope("a@b.c", "Test", "Body.")])
+        mock_send.assert_not_called()
+        self.assertEqual(sent, 0)
 
     def test_notification_recipient_override(self):
         """notify_new_messages honors caller-supplied recipients list."""
         from postoffice.services.message import notify_new_messages
-        with patch("postoffice.services.message.message_send") as mock_send:
+        with patch("postoffice.services.message.message_send", return_value=42) as mock_send:
             notify_new_messages(
                 [_envelope("a@b.c", "Test", "Body.")],
                 recipients=["alice", "@support"],
@@ -89,8 +89,8 @@ class TestBuildEmailPayload(unittest.TestCase):
     def test_notification_message_type(self):
         """Notification uses postoffice.email message type."""
         from postoffice.services.message import notify_new_messages
-        with patch("postoffice.services.message.message_send") as mock_send:
-            notify_new_messages([_envelope("a@b.c", "Test", "Body.")])
+        with patch("postoffice.services.message.message_send", return_value=42) as mock_send:
+            notify_new_messages([_envelope("a@b.c", "Test", "Body.")], recipients=["alice"])
         call_kwargs = mock_send.call_args.kwargs
         self.assertEqual(call_kwargs["notification_type"], "postoffice.email")
 
@@ -133,6 +133,18 @@ class TestBuildEmailPayload(unittest.TestCase):
         # The line should be "To: " followed by the valuecolor, with
         # no inserted junk between them.
         self.assertIn("{var:labelcolor}To: {var:valuecolor}", payload)
+
+    def test_email_markup_and_terminal_controls_are_neutralized(self):
+        from postoffice.services.message import build_email_payload
+
+        payload = build_email_payload(
+            _envelope("sender@example.test", "{red}subject", "{var:secret}\x1b[2Jtext"),
+            to="shared/{cls}",
+        )
+        self.assertNotIn("\x1b", payload)
+        self.assertIn("{{red}}subject", payload)
+        self.assertIn("{{var:secret}}", payload)
+        self.assertIn("shared/{{cls}}", payload)
 
 
 @pytest.mark.integration

@@ -8,6 +8,7 @@ from bbsengine6.io.inputchoice import inputchoice
 from bbsengine6.util import inputpassword, heading
 from bbsengine6 import database
 from .. import member_password, shared_mailbox_password
+from ..dates import format_datestamp
 
 
 DEFAULT_EMAIL_DOMAIN = "local"
@@ -83,7 +84,10 @@ class CyrusAdmin:
                     for row in rows:
                         moniker = row["moniker"]
                         datecreated = row["datecreated"]
-                        echo(f"  • {moniker} (created: {datecreated})")
+                        echo(
+                            f"  • {moniker} (created: "
+                            f"{format_datestamp(datecreated) or 'unknown'})"
+                        )
 
                     echo("")
                     echo(f"Total: {len(rows)} account(s)")
@@ -210,7 +214,11 @@ class CyrusAdmin:
                         cur.execute(member_sql, (mailbox_id,))
                         member_count = cur.fetchone()["member_count"]
 
-                        echo(f"  • {name} (ID: {mailbox_id}, members: {member_count})")
+                        created = format_datestamp(row["datecreated"]) or "unknown"
+                        echo(
+                            f"  • {name} (ID: {mailbox_id}, members: {member_count}, "
+                            f"created: {created})"
+                        )
 
                     echo("")
                     echo(f"Total: {len(rows)} mailbox(es)")

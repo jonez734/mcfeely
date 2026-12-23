@@ -1,10 +1,13 @@
-# Mistermcfeely Quick Reference Guide
+# Postoffice Quick Reference (Historical Notes)
+
+> This note contains older implementation details. For the current Cyrus
+> client contract, use `README.md` and `../handbook/specs/POSTOFFICE_CYRUS_IMAP.md`.
 
 ## Project at a Glance
 
-**What:** IMAP Postoffice system for shared Cyrus mailboxes with real-time notifications  
+**What:** Postoffice IMAP client for shared Cyrus mailboxes and member claims
 **Where:** `/home/opencode/data/work/mistermcfeely/`  
-**Status:** Production-ready (93/93 tests passing)  
+**Status:** Historical implementation snapshot; use the current README and Cyrus guide for status
 **Integration:** bbsengine6 core system  
 **Database:** PostgreSQL (`postoffice` schema)
 
@@ -94,7 +97,7 @@ engine.__member (from bbsengine6)
 └── ... other fields
 ```
 
-### How Users Connect to Mistermcfeely
+### How Users Connect to Postoffice
 
 1. **Mailbox Access:** `postoffice.mailbox_password` records link users to mailboxes
 2. **Message Claiming:** `actor_moniker` in events identifies who claimed

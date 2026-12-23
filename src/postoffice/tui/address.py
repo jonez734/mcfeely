@@ -9,6 +9,7 @@ from bbsengine6.io.echo import echo_traceback
 from bbsengine6.util import heading
 from bbsengine6 import database
 from bbsengine6.listbox import Listbox, ListboxItem
+from ..dates import format_datestamp
 
 
 LOCAL_PART_PATTERN = re.compile(r"^[a-zA-Z0-9_\-\.]+$")
@@ -346,7 +347,7 @@ def _info_address(args: Any, pool: Any, domain_id: int, domain_name: str) -> Non
     echo(f"Description: {address['description'] or '(none)'}")
     status = "{green}enabled{/all}" if address["enabled"] else "{red}disabled{/all}"
     echo(f"Status:     {status}")
-    echo(f"Created:    {address['datecreated']}")
+    echo(f"Created:    {format_datestamp(address['datecreated']) or 'unknown'}")
     echo(f"ID:         {address['id']}")
 
 

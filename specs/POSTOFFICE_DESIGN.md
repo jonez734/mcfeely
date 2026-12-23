@@ -1,4 +1,11 @@
-# MCFEELY: Shared Mailbox Message Claiming System
+# Postoffice: Shared Mailbox Message Claiming System
+
+> **Historical proposal, not current implementation guidance.** This draft
+> predates the Cyrus-first Postoffice client and contains Dovecot, daemon, CLI,
+> and configuration examples that are not shipped. For supported behavior see
+> [`POSTOFFICE_CYRUS_IMAP.md`](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md) and
+> [`POSTOFFICE_FRONTEND_SEAM.md`](../handbook/specs/POSTOFFICE_FRONTEND_SEAM.md). Legacy paths,
+> command names, and secrets below are shown only as historical examples.
 
 ## Overview
 Enable an ops team (6-15 users) to claim individual messages in a shared IMAP mailbox to avoid duplicate work. Claims must be visible both as email headers and as tags/labels in email clients. Hashids (not emails) are used to protect op privacy.
@@ -150,7 +157,7 @@ mcfeely unclaim --force --uid 12345
 - **Real-time client sync**: Push claim updates to all connected TUI/GUI clients via WebSocket
   - When message claim state changes, all clients receive immediate notification
   - Eliminates stale data between polling intervals
-- **Cyrus notifyd**: Alternative: receive real-time events via Cyrus `notifyd` (see [MCFEELY_CYRUS_IMAP.md](MCFEELY_CYRUS_IMAP.md))
+- **Cyrus notifyd**: Optional alternative; the current Postoffice implementation uses IMAP polling (see [POSTOFFICE_CYRUS_IMAP.md](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md)).
   - Can integrate with **bbsengine6.message** for user-facing BBS notifications on mail events
 - **HTTP API**: `localhost:8080` for CLI and future integrations
 - **WebSocket endpoint**: `ws://localhost:8080/ws` for real-time TUI/GUI clients
@@ -915,7 +922,7 @@ Store TUI preferences in `~/.mcfeely/tui.json`:
 - Default on Fedora, very well supported
 - Does NOT allow direct header modification (messages immutable per RFC 3501)
 - Alternative: Use IMAP keywords/flags (custom flags like `$Label1-$Label5`)
-- See [MCFEELY_DOVECOT.md](MCFEELY_DOVECOT.md) for detailed setup
+- The current implementation is Cyrus-first; no Dovecot guide is shipped.
 
 ### IMAP Header Modification Approaches
 
@@ -938,7 +945,7 @@ Store TUI preferences in `~/.mcfeely/tui.json`:
 
 ---
 
-See [MCFEELY_CYRUS_IMAP.md](MCFEELY_CYRUS_IMAP.md) for detailed Cyrus IMAPd configuration.
+See [POSTOFFICE_CYRUS_IMAP.md](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md) for Cyrus IMAP notes.
 
 ### Comparison: Cyrus vs Dovecot
 
@@ -963,7 +970,6 @@ See [MCFEELY_CYRUS_IMAP.md](MCFEELY_CYRUS_IMAP.md) for detailed Cyrus IMAPd conf
 
 See detailed setup guides in separate documents:
 
-- **[MCFEELY_DOVECOT.md](MCFEELY_DOVECOT.md)** - Dovecot implementation using IMAP keywords
-- **[MCFEELY_CYRUS_IMAP.md](MCFEELY_CYRUS_IMAP.md)** - Cyrus IMAPd implementation using ANNOTATE extension
-- **[MCFEELY_POSTFIX.md](MCFEELY_POSTFIX.md)** - Postfix MTA configuration
-- **[MCFEELY_SIEVE.md](MCFEELY_SIEVE.md)** - Sieve script configuration
+- **[POSTOFFICE_CYRUS_IMAP.md](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md)** - Cyrus IMAP and ANNOTATE notes
+- **[POSTOFFICE_POSTFIX.md](POSTOFFICE_POSTFIX.md)** - Postfix MTA configuration
+- Sieve integration is not part of the current read-and-claim scope.

@@ -40,13 +40,17 @@ def get_service(config: Optional[Dict[str, Any]] = None) -> MailboxPoller:
     """Return the singleton MailboxPoller, creating it on first call."""
     global _service_instance
     if _service_instance is None:
+        if config is None:
+            from ..config import get_postoffice_config, load_config
+
+            config = get_postoffice_config(load_config())
         _service_instance = MailboxPoller(config)
     return _service_instance
 
 
-def start_service(config: Optional[Dict[str, Any]] = None) -> None:
-    """Start the singleton poller's background task."""
-    get_service(config).start()
+def start_service(config: Optional[Dict[str, Any]] = None) -> bool:
+    """Start the singleton poller if enabled and called in an asyncio loop."""
+    return get_service(config).start()
 
 
 def stop_service() -> None:
