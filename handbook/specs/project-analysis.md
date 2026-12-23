@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-**Postoffice** is the IMAP package in the `mistermcfeely` project repository. It manages member access to Cyrus shared mailboxes and integrates with **bbsengine6** and PostgreSQL. This analysis predates the current client; see `handbook/specs/POSTOFFICE_CYRUS_IMAP.md` for current behavior.
+**Postoffice** is the IMAP package in the `mistermcfeely` project repository. It manages member access to Cyrus shared mailboxes and integrates with **bbsengine6** and PostgreSQL. This analysis predates the current client; see `cyrus-imap.md` for current behavior.
 
 **Current Status (as of May 20, 2026):**
 - 93 tests passing (100% pass rate)

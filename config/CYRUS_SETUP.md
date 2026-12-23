@@ -7,7 +7,7 @@
 > wholesale into production; the examples include historical SASL and event
 > bridge options, and the annotation definitions have not been verified on a
 > live server. Current client requirements and validation limits are in
-> `../handbook/specs/POSTOFFICE_CYRUS_IMAP.md`.
+> `../handbook/specs/cyrus-imap.md`.
 
 > **Note [2026-10-09]:** This is the surviving config/ doc after
 > the 3-file event-handler consolidation. The following

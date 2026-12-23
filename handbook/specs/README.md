@@ -1,11 +1,26 @@
-# Postoffice specifications
+# Postoffice specifications and references
 
-Canonical current specifications:
+All current specifications, operator guides, and historical design notes are
+consolidated in this directory; this replaces the former top-level `specs/`
+directory. New files use lowercase kebab-case names.
 
-- [Cyrus IMAP client contract](POSTOFFICE_CYRUS_IMAP.md)
-- [Frontend/domain seam](POSTOFFICE_FRONTEND_SEAM.md)
-- [Historical long-form Cyrus reference](POSTOFFICE_CYRUS_IMAP_HISTORY.md)
+## Current contracts and operator guides
 
-Related operator guides and historical design notes remain in the repository's
-top-level [`specs/`](../../specs/README.md) directory to preserve their existing
-paths.
+- [Cyrus IMAP client contract](cyrus-imap.md)
+- [Frontend/domain seam](frontend-seam.md)
+- [Cyrus administrator guide](cyrus-admin-readme.md)
+- [IMAP checker guide](imap-checker-readme.md)
+- [Postoffice quick reference](quick-reference.md)
+- [TUI quick guide](tui-quick-guide.md)
+- [Startup CLI check](main-startup-check.md)
+- [Connection-pool pattern](conn-pool-pattern.md)
+
+## Historical design and implementation notes
+
+- [Historical Cyrus reference](cyrus-imap-history.md)
+- [Design](design.md), [notifications](notify.md), and [Postfix](postfix.md)
+- [Project analysis](project-analysis.md), [database-auth plan](plan-imap-database-auth.md), and [architecture migration](architecture-migration.md)
+- [Custom-shell integration](custom-shell-integration.md), [startup CLI](startup-cli-guide.md), [hybrid integration](hybrid-integration-summary.md), and [IMAP daemon integration](imap-daemon-integration.md)
+- [Implementation summary](implementation-summary.md), [final architecture summary](final-architecture-summary.md), [implementation completion](implementation-complete.md), [verification](verification-complete.md), and [integration completion](integration-complete.md)
+- [Password systems](password-systems-summary.md), [encryption-key management](encryption-key-management.md), [Cyrus permissions](cyrus-perms-spec.md), and [address manager](address-manager-spec.md)
+- [Historical quick reference](quick-reference-history.md)

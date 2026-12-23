@@ -31,7 +31,7 @@
   (already dropped from `__main__.py` defaults; the loader is the remaining
   work), and as candidates `databasehost`, `databaseport`, `databaseuser`,
   `databasepassword`, `databaseschema`, `bbsengineschema`. Spec target:
-  `handbook/specs/POSTOFFICE_CONFIG.md` (TBD).
+  `handbook/specs/config.md` (TBD).
 
 ## Split the owner role (object ownership)
 

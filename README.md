@@ -73,7 +73,7 @@ python -m postoffice imap-check --capath /etc/pki/tls/certs
 python -m postoffice imap-check --insecure
 ```
 
-See [`specs/POSTOFFICE_IMAP_CHECKER_README.md`](./specs/POSTOFFICE_IMAP_CHECKER_README.md)
+See [`handbook/specs/imap-checker-readme.md`](./handbook/specs/imap-checker-readme.md)
 for the full reference.
 
 ### Runtime IMAP TLS (TUI, poller, services)
@@ -235,7 +235,7 @@ with database.connect(args, pool=pool) as conn:
 
 ## Postoffice documentation
 
-For current Cyrus client behavior, see [`handbook/specs/POSTOFFICE_CYRUS_IMAP.md`](./handbook/specs/POSTOFFICE_CYRUS_IMAP.md). The shared TUI/API seam contract is in [`handbook/specs/POSTOFFICE_FRONTEND_SEAM.md`](./handbook/specs/POSTOFFICE_FRONTEND_SEAM.md). For connection diagnostics and Cyrus administration references, see [`specs/POSTOFFICE_IMAP_CHECKER_README.md`](./specs/POSTOFFICE_IMAP_CHECKER_README.md) and [`specs/POSTOFFICE_CYRUS_ADMIN_README.md`](./specs/POSTOFFICE_CYRUS_ADMIN_README.md). Task checklists are indexed in [`handbook/todo/`](./handbook/todo/README.md).
+For current Cyrus client behavior, see [`handbook/specs/cyrus-imap.md`](./handbook/specs/cyrus-imap.md). The shared TUI/API seam contract is in [`handbook/specs/frontend-seam.md`](./handbook/specs/frontend-seam.md). For connection diagnostics and Cyrus administration references, see [`handbook/specs/imap-checker-readme.md`](./handbook/specs/imap-checker-readme.md) and [`handbook/specs/cyrus-admin-readme.md`](./handbook/specs/cyrus-admin-readme.md). Task checklists are indexed in [`handbook/todo/`](./handbook/todo/README.md).
 
 ## Implementation Status
 

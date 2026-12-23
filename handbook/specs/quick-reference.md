@@ -2,8 +2,8 @@
 
 > **Historical inventory, not the source of truth for current behavior.** File
 > counts, module locations, and some examples below predate recent client and
-> seam work. Use [`POSTOFFICE_CYRUS_IMAP.md`](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md) for the
-> current IMAP contract and [`POSTOFFICE_FRONTEND_SEAM.md`](../handbook/specs/POSTOFFICE_FRONTEND_SEAM.md)
+> seam work. Use [`cyrus-imap.md`](cyrus-imap.md) for the
+> current IMAP contract and [`frontend-seam.md`](frontend-seam.md)
 > for current front-end/domain integration.
 
 > **Note [2026-10-09]:** This is the surviving `POSTOFFICE_*`

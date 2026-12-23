@@ -1,6 +1,6 @@
 # Postoffice front-end seam
 
-> Canonical location: `handbook/specs/POSTOFFICE_FRONTEND_SEAM.md`.
+> Canonical location: `handbook/specs/frontend-seam.md`.
 
 The repository/project remains `mistermcfeely`; the package, CLI, and product
 name are **Postoffice**. This document describes the current `bbsengine6.seam`

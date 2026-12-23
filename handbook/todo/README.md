@@ -12,6 +12,5 @@ topic below; completed and pending items remain in checkbox form.
 - [Deployment and build operations](operations.md)
 - [Documentation follow-ups](documentation.md)
 
-Current canonical Postoffice specifications live under
-[`../specs/`](../specs/README.md). Historical and compatibility references remain
-in the repository's top-level `specs/` directory.
+Current and historical Postoffice specifications are consolidated under
+[`../specs/`](../specs/README.md).

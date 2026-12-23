@@ -1,10 +1,10 @@
 # Postoffice Cyrus IMAP — Historical Long-Form Reference
 
-> Canonical archive location: `handbook/specs/POSTOFFICE_CYRUS_IMAP_HISTORY.md`.
+> Canonical archive location: `handbook/specs/cyrus-imap-history.md`.
 
 > This is a preserved legacy design document, not a current deployment guide.
 > It contains superseded `postoffice-authd`, CLI, configuration, and IMAP
-> examples. For current behavior use [`POSTOFFICE_CYRUS_IMAP.md`](POSTOFFICE_CYRUS_IMAP.md);
+> examples. For current behavior use [`cyrus-imap.md`](cyrus-imap.md);
 > validate any server-side example against the installed Cyrus release.
 
 ## Overview
@@ -21,7 +21,7 @@ This reference describes Cyrus IMAP integration for the Postoffice package. The 
 
 ## Current Setup
 
-See [POSTOFFICE_CYRUS_IMAP.md](./POSTOFFICE_CYRUS_IMAP.md) for the supported client contract.
+See [cyrus-imap.md](./cyrus-imap.md) for the supported client contract.
 
 ## Authentication Architecture
 
@@ -193,7 +193,7 @@ systemctl start cyrus-imapd
 
 ## Postfix Configuration
 
-See [POSTOFFICE_POSTFIX.md](POSTOFFICE_POSTFIX.md) for Postfix configuration notes.
+See [postfix.md](postfix.md) for Postfix configuration notes.
 
 ### Quick Setup
 

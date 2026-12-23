@@ -246,12 +246,12 @@ def verify_imap_login_fails(host, port, user, wrong_password):
 
 ### Phase 6: Documentation Updates
 
-#### 6.1 Update `handbook/specs/POSTOFFICE_CYRUS_IMAP.md`
+#### 6.1 Update `handbook/specs/cyrus-imap.md`
 - Add section: "Authentication Architecture"
 - Document postoffice-authd daemon
 - Document migration path from PAM
 
-#### 6.2 Update `specs/PASSWORD_SYSTEMS_SUMMARY.md`
+#### 6.2 Update `handbook/specs/password-systems-summary.md`
 - Add "System 3: SASL Password Hashes (for Cyrus auth)"
 - Document dual-storage approach
 - Add migration guide
@@ -286,8 +286,8 @@ def verify_imap_login_fails(host, port, user, wrong_password):
 | `etc-postoffice/saslauthd.conf` | Switch to authdaemond |
 | `etc-postoffice/imapd.conf` | Comment previous config |
 | `etc-postoffice/pam.d-imap` | PAM fallback config |
-| `handbook/specs/POSTOFFICE_CYRUS_IMAP.md` | Document new architecture |
-| `specs/PASSWORD_SYSTEMS_SUMMARY.md` | Add SASL password section |
+| `handbook/specs/cyrus-imap.md` | Document new architecture |
+| `handbook/specs/password-systems-summary.md` | Add SASL password section |
 | `Makefile` | Add postoffice-authd targets |
 
 ### Commented Out (for reference)

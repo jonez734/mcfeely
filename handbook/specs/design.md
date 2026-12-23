@@ -3,8 +3,8 @@
 > **Historical proposal, not current implementation guidance.** This draft
 > predates the Cyrus-first Postoffice client and contains Dovecot, daemon, CLI,
 > and configuration examples that are not shipped. For supported behavior see
-> [`POSTOFFICE_CYRUS_IMAP.md`](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md) and
-> [`POSTOFFICE_FRONTEND_SEAM.md`](../handbook/specs/POSTOFFICE_FRONTEND_SEAM.md). Legacy paths,
+> [`cyrus-imap.md`](cyrus-imap.md) and
+> [`frontend-seam.md`](frontend-seam.md). Legacy paths,
 > command names, and secrets below are shown only as historical examples.
 
 ## Overview
@@ -157,7 +157,7 @@ mcfeely unclaim --force --uid 12345
 - **Real-time client sync**: Push claim updates to all connected TUI/GUI clients via WebSocket
   - When message claim state changes, all clients receive immediate notification
   - Eliminates stale data between polling intervals
-- **Cyrus notifyd**: Optional alternative; the current Postoffice implementation uses IMAP polling (see [POSTOFFICE_CYRUS_IMAP.md](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md)).
+- **Cyrus notifyd**: Optional alternative; the current Postoffice implementation uses IMAP polling (see [cyrus-imap.md](cyrus-imap.md)).
   - Can integrate with **bbsengine6.message** for user-facing BBS notifications on mail events
 - **HTTP API**: `localhost:8080` for CLI and future integrations
 - **WebSocket endpoint**: `ws://localhost:8080/ws` for real-time TUI/GUI clients
@@ -945,7 +945,7 @@ Store TUI preferences in `~/.mcfeely/tui.json`:
 
 ---
 
-See [POSTOFFICE_CYRUS_IMAP.md](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md) for Cyrus IMAP notes.
+See [cyrus-imap.md](cyrus-imap.md) for Cyrus IMAP notes.
 
 ### Comparison: Cyrus vs Dovecot
 
@@ -970,6 +970,6 @@ See [POSTOFFICE_CYRUS_IMAP.md](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md) for C
 
 See detailed setup guides in separate documents:
 
-- **[POSTOFFICE_CYRUS_IMAP.md](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md)** - Cyrus IMAP and ANNOTATE notes
-- **[POSTOFFICE_POSTFIX.md](POSTOFFICE_POSTFIX.md)** - Postfix MTA configuration
+- **[cyrus-imap.md](cyrus-imap.md)** - Cyrus IMAP and ANNOTATE notes
+- **[postfix.md](postfix.md)** - Postfix MTA configuration
 - Sieve integration is not part of the current read-and-claim scope.

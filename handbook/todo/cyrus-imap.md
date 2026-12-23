@@ -20,7 +20,7 @@ Cyrus configuration is changed as part of implementation.
 - [x] Run the authenticated, read-only integration test as `jam` — 3 passed against the then-visible `Shared Folders/shared/trouble` path. No Cyrus admin credential is needed.
 - [x] Verify the built wheel includes Postoffice subpackages and declared dependencies.
 - [x] Finish user/operator docs branding review, preserving the `mistermcfeely` project identity and legacy data identifiers; label older proposal material as historical.
-- [x] Document the current `bbsengine6.seam` domain and frontend adapter boundary in [`../specs/POSTOFFICE_FRONTEND_SEAM.md`](../specs/POSTOFFICE_FRONTEND_SEAM.md).
+- [x] Document the current `bbsengine6.seam` domain and frontend adapter boundary in [`../specs/frontend-seam.md`](../specs/frontend-seam.md).
 
 ## Current Cyrus mailbox setup
 

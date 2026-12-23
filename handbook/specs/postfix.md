@@ -6,8 +6,8 @@
 > part of the current Cyrus-first Postoffice client.
 
 This document is referenced by:
-- [POSTOFFICE_DESIGN.md](POSTOFFICE_DESIGN.md)
-- [POSTOFFICE_CYRUS_IMAP.md](../handbook/specs/POSTOFFICE_CYRUS_IMAP.md)
+- [design.md](design.md)
+- [cyrus-imap.md](cyrus-imap.md)
 - Dovecot is not part of the current Cyrus-first implementation.
 
 ## Overview

@@ -391,5 +391,5 @@ about the template.
 
 ## See Also
 
-- `POSTOFFICE_CYRUS_ADMIN_README.md` - Account management
-- `POSTOFFICE_TUI_QUICK_GUIDE.md` - Message interface
+- `cyrus-admin-readme.md` - Account management
+- `tui-quick-guide.md` - Message interface

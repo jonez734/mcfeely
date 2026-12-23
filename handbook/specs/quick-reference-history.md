@@ -1,7 +1,7 @@
 # Postoffice Quick Reference (Historical Notes)
 
 > This note contains older implementation details. For the current Cyrus
-> client contract, use `README.md` and `../handbook/specs/POSTOFFICE_CYRUS_IMAP.md`.
+> client contract, use `../../README.md` and `cyrus-imap.md`.
 
 ## Project at a Glance
 

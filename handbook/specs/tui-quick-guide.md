@@ -1,20 +1,8 @@
 # Postoffice TUI Quick Reference Guide
 
-> **Note [2026-10-09]:** This is the surviving `POSTOFFICE_TUI_*`
-> spec in this repo. The following sibling specs were deleted on
-> 2026-10-09 as duplicative or completed archaeology:
-> - `specs/POSTOFFICE_TUI_CODE_OVERVIEW.md` (229 lines, flow
->   chart predates the 2026-09 startup.py rewrite)
-> - `specs/POSTOFFICE_TUI_ENHANCED_FEATURES.md` (329 lines,
->   pre-`13bfa32` keybinding list)
-> - `specs/POSTOFFICE_TUI_IMPLEMENTATION.md` (144 lines,
->   'initial implementation' record, pure archaeology)
-> - `specs/POSTOFFICE_TUI_CHECKLIST.md` (287 lines, all
->   items checked off, pure archaeology)
-> - `specs/POSTOFFICE_TUI_METADATA_STORAGE.md` (333 lines,
->   correct but the table-name rename to `mailbox_member` in
->   `9df06ac` is the only change needed and that file
->   correctly referenced the post-split schema)
+> **Historical guide:** Earlier TUI implementation and checklist notes were
+> removed after completion; this surviving quick guide is retained for
+> reference and may not describe every current interaction.
 >
 > The post-`13bfa32` / `c509737` TUI adds the `(q)uit`
 > postoffice keybinding to the message interface and aligns
@@ -258,7 +246,8 @@ def _handle_new_key(self) -> Optional[ListboxResult]:
 
 ## See Also
 
-- [POSTOFFICE_TUI_IMPLEMENTATION.md](./POSTOFFICE_TUI_IMPLEMENTATION.md) - Detailed feature list
-- [POSTOFFICE_TUI_CODE_OVERVIEW.md](./POSTOFFICE_TUI_CODE_OVERVIEW.md) - Code architecture
+- [Handbook specs index](README.md)
+- [Cyrus IMAP client contract](cyrus-imap.md)
+- [Frontend/domain seam](frontend-seam.md)
 - `postoffice/__main__.py` - Entry point and command routing
 - `postoffice/tui/message_interface.py` - Main TUI implementation

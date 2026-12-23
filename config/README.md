@@ -33,7 +33,7 @@ sieve       cmd="timsieved" listen="sieve" prefork=0 maxchild=10
 # notifyd is commented out in the deployed etc-postoffice/cyrus.conf:35
 # (Postoffice's live deployment polls via the in-process mailbox_poller
 # in src/postoffice/services/mailbox_poller.py; the event-bridge
-# notifyd path is not deployed. See ../handbook/specs/POSTOFFICE_CYRUS_IMAP.md for the
+# notifyd path is not deployed. See ../handbook/specs/cyrus-imap.md for the
 # alternative architecture.)
 # notify      cmd="notifyd" listen="/var/lib/imap/notify" prefork=1
 ```
@@ -425,7 +425,7 @@ Then create `/usr/local/bin/custom-event-handler` script.
 
 - **[CYRUS_SETUP.md](CYRUS_SETUP.md)** - Detailed installation and configuration guide
 - **[../README.md](../README.md)** - Postoffice package overview
-- **[../specs/POSTOFFICE_QUICK_REFERENCE.md](../specs/POSTOFFICE_QUICK_REFERENCE.md)** - Postoffice quick reference
+- **[../handbook/specs/quick-reference.md](../handbook/specs/quick-reference.md)** - Postoffice quick reference
 - **[Cyrus IMAPd Official Docs](https://www.cyrusimap.org/)** - Upstream documentation
 - **[RFC 3501 (IMAP4rev1)](https://tools.ietf.org/html/rfc3501)** - IMAP protocol specification
 - **[RFC 5423 (IMAP Notifications)](https://tools.ietf.org/html/rfc5423)** - Event notification specification

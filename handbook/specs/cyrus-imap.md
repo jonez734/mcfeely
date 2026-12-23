@@ -1,6 +1,6 @@
 # Postoffice and Cyrus IMAP
 
-> Canonical location: `handbook/specs/POSTOFFICE_CYRUS_IMAP.md`.
+> Canonical location: `handbook/specs/cyrus-imap.md`.
 
 The repository/project remains **`mistermcfeely`**. The Python distribution,
 import package, executable, and documentation brand are **Postoffice**.
