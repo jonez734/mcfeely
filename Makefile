@@ -17,7 +17,7 @@ PIP ?= $(PYTHON) -m pip
 # to write elsewhere (e.g. the cross-project /srv/repo/postoffice/
 # location used by bed/casino/zoid6/bbsengine6).
 OUTDIR ?= dist/
-WHEEL_PACKAGES := bbsengine6 $(DIST_NAME)
+WHEEL_PACKAGES := $(DIST_NAME)
 
 DEPLOY_EDITABLE ?=
 DEPLOY_WITH_DEPS ?=
@@ -26,13 +26,14 @@ PIP_UPGRADE_FLAG := $(if $(filter 1,$(DEPLOY_UPGRADE)),--upgrade,)
 
 OPERATOR_VENV ?= $(or $(VIRTUAL_ENV),$(sys.prefix))
 OPERATOR_PYTHON ?= $(if $(VIRTUAL_ENV),$(VIRTUAL_ENV)/bin/python,$(PYTHON))
+VENV_DIR ?= $(or $(DEPLOY_PREFIX),$(HOME)/.venv)
+VENV_PYTHON ?= python3.12
 
 WHEEL_DIR = /tmp/$(PROJECT)-$$
-BBSENGINE_DIR = $(CURDIR)/../bbsengine6/py
 
 .PHONY: all help clean deep-clean backup version build
 .PHONY: install uninstall
-.PHONY: install-venv uninstall-venv
+.PHONY: install-venv uninstall-venv venv
 .PHONY: stage deploy-tui deploy-prod
 
 all: help
@@ -50,7 +51,7 @@ help:
 	@echo "  stage              Operator-side (no sudo): build + install into \$$VIRTUAL_ENV (canonical)"
 	@echo "  deploy-tui         Operator-side (no sudo): install into \$$VIRTUAL_ENV (active venv)"
 	@echo "  deploy-prod        Sudo umbrella: sysusers + tmpfiles + systemd + etc + wheel install"
-	@echo "  build              Build bbsengine6 + $(DIST_NAME) wheels into \$$(OUTDIR) (default: dist/)"
+	@echo "  build              Build the $(DIST_NAME) wheel into \$$(OUTDIR) (default: dist/)"
 	@echo "  version            Stamp src/postoffice/_version.py with date + git hash"
 	@echo "  clean              Remove build artifacts (operator-owned only; safe, non-interactive)"
 	@echo "  deep-clean         Like clean, plus renames foreign-owned build/ to build.to_remove.<pid>"
@@ -61,8 +62,9 @@ help:
 	@echo "  uninstall-sysusers Remove sysusers.d/postoffice.conf"
 	@echo "  install-tmpfiles   Create /var/lib/postoffice via systemd-tmpfiles"
 	@echo "  uninstall-tmpfiles Remove tmpfiles.d/postoffice.conf"
-	@echo "  install-venv       Build bbsengine6 + $(DIST_NAME) wheels and pip install into \$$VIRTUAL_ENV"
-	@echo "  uninstall-venv     N/A — wheel installs are removed by 'pip uninstall' (no shared venv)"
+	@echo "  install-venv       Build/install the $(DIST_NAME) wheel into \$$VIRTUAL_ENV"
+	@echo "  venv               Install the $(DIST_NAME) wheel into DEPLOY_PREFIX (or ~/.venv)"
+	@echo "  uninstall-venv     Remove only $(DIST_NAME) from the selected venv"
 	@echo "  restorecon         Relabel venv binaries for SELinux (Fedora/RHEL)"
 	@echo "  install-systemd    (no postoffice service units remain)"
 	@echo "  uninstall-etc      Remove installed config files"
@@ -99,16 +101,14 @@ PREPARE_BUILD = \
 	fi; \
 	mkdir -p $(1)/build && chmod g-s,+t $(1)/build
 
-# Build bbsengine6 + $(DIST_NAME) wheels into $(OUTDIR). Operator-side
-# (no sudo) — the wheels are inputs to both deploy-tui and deploy-prod.
-# Mirrors the bed/casino/zoid6 build target shape.
+# Build only the Postoffice distribution wheel into $(OUTDIR). The
+# bbsengine6 runtime dependency is owned and installed by the zoid6 venv;
+# this project must not build or replace a bbsengine6 wheel.
 build: clean version
-	$(call PREPARE_BUILD,$(BBSENGINE_DIR))
 	$(call PREPARE_BUILD,$(CURDIR))
 	@mkdir -p $(OUTDIR)
-	$(PYTHON) -m build --no-isolation --wheel --outdir $(OUTDIR) $(BBSENGINE_DIR)
 	$(PYTHON) -m build --no-isolation --wheel --outdir $(OUTDIR) $(CURDIR)
-	@echo "$(PROJECT) wheels built into $(OUTDIR)"
+	@echo "$(DIST_NAME) wheel built into $(OUTDIR)"
 
 # Hard-fail precondition for `deploy-tui` (non-editable branch).
 #
@@ -116,7 +116,7 @@ build: clean version
 # makes an editable install of `<pkg>` in a venv mutually exclusive
 # with a wheel install of the same `<pkg>` into the same venv.
 # Mirrors bbsengine6/py/src/Makefile precheck-editable; iterates
-# over $(WHEEL_PACKAGES) so a single macro call covers the batch.
+# over the Postoffice-owned package list in $(WHEEL_PACKAGES).
 #
 # The macro runs from operator context (no sudo). It reads
 # dist-info/direct_url.json directly per PEP 610 (no `pip show`,
@@ -172,7 +172,7 @@ endef
 # reports the source-tree version, not a wheel version.
 #
 # Takes the wheel directory as $(1) (default: $(OUTDIR)). Iterates
-# over $(WHEEL_PACKAGES) so the macro covers the batch install.
+# over $(WHEEL_PACKAGES) so verification matches the owned package list.
 define verify-install
 	@for pkg in $(WHEEL_PACKAGES); do \
 		WHEEL=$$(ls -t $(1)/$$pkg-*.whl 2>/dev/null | head -1); \
@@ -245,22 +245,31 @@ deploy-prod:
 install-venv:
 	@mkdir -p $(WHEEL_DIR)
 	@rm -f $(WHEEL_DIR)/*.whl
-	$(MAKE) -C $(BBSENGINE_DIR) version
-	$(call PREPARE_BUILD,$(BBSENGINE_DIR))
-	$(PYTHON) -m build --no-isolation --wheel --outdir $(WHEEL_DIR) $(BBSENGINE_DIR)
 	$(MAKE) version
 	$(call PREPARE_BUILD,$(CURDIR))
 	$(PYTHON) -m build --no-isolation --wheel --outdir $(WHEEL_DIR) $(CURDIR)
 	@$(precheck-editable)
-	$(PIP) install $(PIP_UPGRADE_FLAG) $(WHEEL_DIR)/*.whl
+	$(PIP) install $(PIP_UPGRADE_FLAG) --no-deps $(WHEEL_DIR)/$(DIST_NAME)-*.whl
 	@$(call verify-install,$(WHEEL_DIR))
+	$(OPERATOR_PYTHON) -m pip check
 	rm -rf $(WHEEL_DIR)
-	@echo "Installed $(PROJECT) wheel into $(OPERATOR_VENV)"
+	@echo "Installed $(DIST_NAME) wheel into $(OPERATOR_VENV) (other dependencies left untouched)"
 
 uninstall-venv:
-	@echo "$(PROJECT) installs into the operator venv (\$$VIRTUAL_ENV / sys.prefix)."
-	@echo "Remove via: $(PIP) uninstall $(DIST_NAME) bbsengine6"
+	@echo "$(DIST_NAME) installs into the selected venv (\$$VIRTUAL_ENV / DEPLOY_PREFIX)."
+	@echo "Remove via: $(PIP) uninstall $(DIST_NAME)"
 	@echo "(This Makefile does not maintain a per-project venv directory.)"
+
+# Deploytool's `postoffice.venv` installs this distribution into zoid6's
+# shared runtime venv. bbsengine6 and the other runtime dependencies are
+# managed by zoid6, not built or upgraded by this target.
+venv:
+	@if [ ! -x "$(VENV_DIR)/bin/python" ]; then \
+		command -v "$(VENV_PYTHON)" >/dev/null 2>&1 || { echo "venv: $(VENV_PYTHON) not found; install it or set VENV_PYTHON" >&2; exit 1; }; \
+		"$(VENV_PYTHON)" -m venv "$(VENV_DIR)" || { echo "venv: could not create $(VENV_DIR)" >&2; exit 1; }; \
+	fi
+	"$(VENV_DIR)/bin/python" -m pip install --upgrade pip build
+	$(MAKE) install-venv PYTHON="$(VENV_DIR)/bin/python" VIRTUAL_ENV="$(VENV_DIR)" OPERATOR_VENV="$(VENV_DIR)" OPERATOR_PYTHON="$(VENV_DIR)/bin/python" PIP="$(VENV_DIR)/bin/python -m pip"
 
 install: build install-sysusers install-tmpfiles install-venv install-systemd install-etc
 	@echo "$(PROJECT) fully installed. Run: systemctl restart cyrus-imapd"

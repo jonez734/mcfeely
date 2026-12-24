@@ -2,27 +2,24 @@
 
 ## Deploy targets and venv layout
 
-- [x] Add the `tui` / `prod` split that `deploytool postoffice.{tui,prod}`
-  resolves to. Operator-side `deploy-tui` (no sudo, installs into
-  `$VIRTUAL_ENV`) and sudo-umbrella `deploy-prod` (sysusers + tmpfiles +
-  systemd + etc + wheel install). The two sub-targets share the same
-  `install-venv` step; both end in the operator's active venv
-  (`$(OPERATOR_VENV)`).
+- [x] Register `postoffice.{venv,tui}` in Deploytool; `mistermcfeely`
+  remains an alias for the physical checkout. `postoffice.venv` installs only
+  the Postoffice wheel into `DEPLOY_PREFIX` (default `/home/zoid6/venv`). The
+  zoid6 venv owns BBS Engine and other shared runtime dependencies; Postoffice
+  does not build, replace, or install a BBS Engine wheel.
 
-  `deploytool/src/deploytool/lib.py:133` already declares
-  `"mistermcfeely": ["tui", "prod"]` and the Makefile shape (build target +
-  precheck-editable + verify-install + `WHEEL_PACKAGES := bbsengine6
-  mistermcfeely`) is pinned by `tests/test_deploy_shadow_install.py` in the
-  deploytool submodule.
+- [x] The Postoffice Makefile's `venv` target honors `DEPLOY_PREFIX`, creates
+  the target venv if needed, installs only `postoffice` with `--no-deps`, then
+  runs `pip check` to verify the zoid6-owned dependencies are already present.
+  Its wheel manifest and editable/install verification loops contain only the
+  Postoffice distribution.
 
-- [x] Operator-venv layout (no shared `/var/lib/<other>/venv` ownership)
-  [2026-09-04, `14154e2`]. The shared-foreign-venv layout was dropped in favor
-  of the operator's active venv so mistermcfeely has no cross-project install
-  coupling. The `VENV_DIR`/`VENV_OWNER`/`VENV_GROUP`/`VENV_SHARED` block at
-  `mistermcfeely/Makefile:73-76` (old) was removed.
+- [x] Explicit `--prefix` overrides the registered `/home/zoid6/venv` default.
+  Under `deploy --with-deps postoffice.venv`, Deploytool delegates environment
+  preparation to `zoid6.venv` before installing Postoffice.
 
 ## Build infrastructure
 
-- [x] PREPARE_BUILD protection for in-tree `build/` (@since 20260820).
-  - Problem: `mistermcfeely/Makefile` `install-venv` target ran `python -m build` twice — against `$(BBSENGINE_DIR)` and `$(CURDIR)`. There was no `PREPARE_BUILD` macro before either of them, so a foreign-owned `build/` in any of those trees EPERM'd on setuptools' `chown` when populating `dist-info/`.
-  - Solution: `PREPARE_BUILD` macro added to `mistermcfeely/Makefile` mirroring `bed/Makefile:163-185` and called on each of the two dirs before the corresponding `python -m build` line.
+- [x] PREPARE_BUILD protects the Postoffice in-tree `build/` before wheel
+  creation. The Postoffice build no longer enters or mutates the sibling
+  `bbsengine6` source/build tree.

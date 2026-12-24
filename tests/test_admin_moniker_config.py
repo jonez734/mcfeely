@@ -2,12 +2,15 @@ import json
 import os
 import subprocess
 import sys
+from importlib import resources
 from pathlib import Path
 
 import pytest
 
+from postoffice import __main__ as postoffice_main
 from postoffice.config import (
     get_postoffice_admin_moniker,
+    load_postoffice_defaults,
     render_cyrus_admins_config,
 )
 
@@ -15,6 +18,49 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RENDERER = PROJECT_ROOT / "etc-postoffice" / "render_imapd_conf.py"
 IMAPD_TEMPLATE = PROJECT_ROOT / "etc-postoffice" / "imapd.conf"
 INSTALLER_DIR = PROJECT_ROOT / "etc-postoffice"
+
+
+def test_postoffice_json_is_packaged_with_an_unset_admin_default():
+    packaged_json = resources.files("postoffice").joinpath("postoffice.json")
+    assert packaged_json.is_file()
+    config = json.loads(packaged_json.read_text(encoding="utf-8"))
+    assert config["postoffice"]["admin_moniker"] == ""
+    assert '"postoffice.json"' in (PROJECT_ROOT / "pyproject.toml").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_postoffice_defaults_load_packaged_json(monkeypatch, tmp_path):
+    from postoffice import config as config_module
+
+    monkeypatch.setattr(
+        config_module, "get_package_data_path", lambda _name: tmp_path / "missing-bed.json"
+    )
+    defaults = load_postoffice_defaults()
+    assert defaults["postoffice"]["admin_moniker"] == ""
+
+
+def test_cyrus_renderer_defaults_to_postoffice_package_json():
+    renderer = (INSTALLER_DIR / "render_imapd_conf.py").read_text(encoding="utf-8")
+    assert '"src" / "postoffice" / "postoffice.json"' in renderer
+    assert '"/etc/postoffice/postoffice.json"' not in renderer
+
+
+def test_runtime_config_defaults_to_package_data_not_etc(monkeypatch):
+    monkeypatch.delenv("POSTOFFICE_CONFIG_FILE", raising=False)
+    calls = []
+
+    def fake_load_config(**kwargs):
+        calls.append(kwargs)
+        return {}
+
+    monkeypatch.setattr(postoffice_main, "load_postoffice_config", fake_load_config)
+    postoffice_main._load_imap_settings()
+    assert calls == [{"config_file": None}]
+
+    calls.clear()
+    postoffice_main._load_smtp_settings()
+    assert calls == [{"config_file": None}]
 
 
 def test_admin_moniker_uses_test_json_key_jam(monkeypatch):

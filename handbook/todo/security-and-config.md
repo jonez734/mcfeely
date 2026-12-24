@@ -21,10 +21,12 @@
 
 ## JSON config loader for database params
 
-- [ ] Load database params from a JSON config file (likely
-  `/etc/postoffice/postoffice.json` with `~/.postoffice.json` override,
-  mirroring the existing `_load_imap_config()` pattern in
-  `src/postoffice/__main__.py`). When an entry is missing from the JSON,
+- [x] Ship `src/postoffice/postoffice.json` as Postoffice package data and use
+  it as the runtime default. `POSTOFFICE_CONFIG_FILE` selects an explicit
+  alternate JSON; Postoffice does not default to `/etc/postoffice`.
+- [ ] Load database params from the packaged JSON and explicit overrides,
+  mirroring the existing config-loader pattern in `src/postoffice/config.py`.
+  When an entry is missing from the JSON,
   default it to the literal sentinel string `"NEEDINFO"` so missing values are
   obvious in logs and downstream code can detect them. Precedence:
   CLI flag > JSON config > `"NEEDINFO"`. Affected fields: `databasename`

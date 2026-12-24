@@ -4,6 +4,7 @@
 import json
 import os
 import re
+from importlib import resources
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -18,12 +19,20 @@ def get_package_data_path(filename: str) -> Path:
 
 
 def load_postoffice_defaults() -> Dict[str, Any]:
-    """Load default configuration from bed.json package data."""
+    """Load Postoffice package defaults, then Bed's packaged defaults."""
+    config: Dict[str, Any] = {}
+    try:
+        resource = resources.files("postoffice").joinpath("postoffice.json")
+        if resource.is_file():
+            config = json.loads(resource.read_text(encoding="utf-8"))
+    except (ModuleNotFoundError, OSError, TypeError, json.JSONDecodeError):
+        pass
+
     bed_json_path = get_package_data_path("bed.json")
     if bed_json_path.exists():
         with open(bed_json_path) as f:
-            return json.load(f)
-    return {}
+            config = _merge_config(config, json.load(f))
+    return config
 
 
 def get_postoffice_config(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -195,8 +204,10 @@ def load_config(
     """
     Load postoffice configuration with priority order:
         1. Command line / overrides (highest)
-        2. bed.json file (if provided)
-        3. bed.json defaults (lowest)
+        2. Environment variables and mailboxes
+        3. Explicit config_file (when provided)
+        4. Bed deployment config/defaults
+        5. postoffice.json package data (lowest)
     
     Environment variables:
         POSTOFFICE_<SECTION>_<KEY>=value or POSTOFFICE_<KEY>=value
@@ -209,7 +220,7 @@ def load_config(
             file_config = json.load(f)
             config = _merge_config(config, file_config)
     
-    # Try to find bed.json if not provided
+    # Try deployment-specific Bed configuration if not provided explicitly.
     if not config_file:
         env_path = os.environ.get("BED_CONFIG")
         user_path = os.path.expanduser("~/.bbsengine6/bed.json")

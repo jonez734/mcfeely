@@ -87,9 +87,10 @@ for the full reference.
 
 ### Runtime IMAP TLS (TUI, poller, services)
 
-Runtime connections use verified TLS. Configure a private CA in
-`bed.json` or `/etc/postoffice/postoffice.json` rather than disabling
-verification:
+Runtime connections use verified TLS. Configure defaults in the packaged
+`postoffice/postoffice.json` (source: `src/postoffice/postoffice.json`) or in
+Bed's deployment config. An explicit `POSTOFFICE_CONFIG_FILE` may select
+another JSON file; do not disable verification just to trust a private CA:
 
 ```json
 {
@@ -166,8 +167,9 @@ python -m postoffice --databasename postoffice --databasehost localhost
 ### SMTP Replies
 
 Replies use a separately configured SMTP relay; IMAP/Cyrus alone cannot deliver
-outbound mail. Add a `smtp` section to `/etc/postoffice/postoffice.json` or
-provide the matching `POSTOFFICE_SMTP_*` variables:
+outbound mail. Add a `smtp` section to package-data `postoffice/postoffice.json`
+(or an explicit `POSTOFFICE_CONFIG_FILE` override) or provide the matching
+`POSTOFFICE_SMTP_*` variables:
 
 ```json
 {

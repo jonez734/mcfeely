@@ -27,7 +27,8 @@ message composition, reply-all, and forwarding are not implemented.
   recipients must be explicit; absent recipients do not imply an `@everyone`
   broadcast.
 
-Example client settings in `bed.json` or `/etc/postoffice/postoffice.json`:
+Example client settings in package-data `postoffice/postoffice.json` (source:
+`src/postoffice/postoffice.json`) or Bed's deployment config:
 
 ```json
 {
@@ -55,9 +56,11 @@ they do not become interactive user credentials.
 
 ## Cyrus admin identity
 
-The optional `postoffice.admin_moniker` key in `/etc/postoffice/postoffice.json`
-selects the Cyrus `admins:` principal. `POSTOFFICE_ADMIN_MONIKER` overrides it
-for a one-time render; `jam` is intended only for an isolated test instance.
+The `postoffice.admin_moniker` key in package-data
+`postoffice/postoffice.json` selects the Cyrus `admins:` principal.
+`POSTOFFICE_ADMIN_MONIKER` overrides it for a one-time render; `jam` is intended
+only for an isolated test instance. The packaged default is blank so the Cyrus
+administrator must be selected explicitly.
 The install renderer places this value into Cyrus's `imapd.conf` because Cyrus
 does not read the Postoffice JSON file directly. This server-admin identity is
 separate from the Postoffice TUI's BBS `issysop` authorization.

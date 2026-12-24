@@ -19,7 +19,7 @@ script-files = [
 ]
 
 [tool.setuptools.package-data]
-postoffice = ["sql/*.sql", "sql/objects.json"]
+postoffice = ["postoffice.json", "sql/*.sql", "sql/objects.json"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

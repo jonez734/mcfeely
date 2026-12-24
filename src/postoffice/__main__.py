@@ -224,11 +224,9 @@ def version_postoffice(args: Any) -> str:
 
 def _load_imap_settings() -> dict[str, Any]:
     """Load Postoffice client settings (never parse Cyrus' imapd.conf)."""
-    config_path = Path("/etc/postoffice/postoffice.json")
+    config_path = os.environ.get("POSTOFFICE_CONFIG_FILE")
     try:
-        root = load_postoffice_config(
-            config_file=str(config_path) if config_path.is_file() else None
-        )
+        root = load_postoffice_config(config_file=config_path)
     except Exception as exc:
         echo(f"Could not load Postoffice configuration: {exc}", level="warning")
         root = {}
@@ -311,11 +309,9 @@ def _apply_imap_settings(args: argparse.Namespace) -> None:
 
 def _load_smtp_settings() -> dict[str, Any]:
     """Load optional SMTP reply settings from Postoffice JSON/environment config."""
-    config_path = Path("/etc/postoffice/postoffice.json")
+    config_path = os.environ.get("POSTOFFICE_CONFIG_FILE")
     try:
-        root = load_postoffice_config(
-            config_file=str(config_path) if config_path.is_file() else None
-        )
+        root = load_postoffice_config(config_file=config_path)
     except Exception as exc:
         echo(f"Could not load Postoffice SMTP configuration: {exc}", level="warning")
         root = {}

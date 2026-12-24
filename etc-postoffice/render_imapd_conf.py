@@ -13,6 +13,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_MODULE_PATH = PROJECT_ROOT / "src" / "postoffice" / "config.py"
+PACKAGE_CONFIG_PATH = PROJECT_ROOT / "src" / "postoffice" / "postoffice.json"
 CONFIG_SPEC = importlib.util.spec_from_file_location(
     "postoffice_install_config", CONFIG_MODULE_PATH
 )
@@ -31,11 +32,12 @@ def main(argv: list[str] | None = None) -> int:
         default=Path(__file__).with_name("imapd.conf"),
         help="Source Cyrus imapd.conf template",
     )
+    configured_path = os.environ.get("POSTOFFICE_CONFIG_FILE")
     parser.add_argument(
         "--config",
         type=Path,
-        default=Path(os.environ.get("POSTOFFICE_CONFIG_FILE", "/etc/postoffice/postoffice.json")),
-        help="Postoffice JSON configuration containing postoffice.admin_moniker",
+        default=Path(configured_path) if configured_path else PACKAGE_CONFIG_PATH,
+        help="Postoffice JSON configuration (default: packaged postoffice.json)",
     )
     parser.add_argument(
         "--output",
