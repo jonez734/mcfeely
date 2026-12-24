@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS postoffice.sasl_password (
 );
 
 GRANT SELECT ON postoffice.sasl_password TO postoffice;
-GRANT SELECT ON postoffice.sasl_password TO imapd;
+-- The configured Cyrus SQL role receives column-only grants from
+-- src/postoffice/sql/cyrus_sasl_grants.sql during postoffice --install.
 ```
 
 #### 1.2 Add Columns to `engine.__member`

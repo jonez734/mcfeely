@@ -22,7 +22,4 @@ BEGIN
         GRANT ALL ON postoffice.sasl_password TO postoffice;
     END IF;
 
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'imapd') THEN
-        GRANT SELECT ON postoffice.sasl_password TO imapd;
-    END IF;
 END $$;

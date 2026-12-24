@@ -3,14 +3,15 @@
 ## Deploy targets and venv layout
 
 - [x] Register `postoffice.{venv,tui}` in Deploytool; `mistermcfeely`
-  remains an alias for the physical checkout. `postoffice.venv` installs only
-  the Postoffice wheel into `DEPLOY_PREFIX` (default `/home/zoid6/venv`). The
-  zoid6 venv owns BBS Engine and other shared runtime dependencies; Postoffice
-  does not build, replace, or install a BBS Engine wheel.
+  remains an alias for the physical checkout. `postoffice.venv` installs the
+  Postoffice wheel and its app-specific dependencies into `DEPLOY_PREFIX`
+  (default `/home/zoid6/venv`). The zoid6 venv owns BBS Engine, Bed, and shared
+  runtime dependencies; Postoffice does not build or replace a BBS Engine wheel.
 
 - [x] The Postoffice Makefile's `venv` target honors `DEPLOY_PREFIX`, creates
-  the target venv if needed, installs only `postoffice` with `--no-deps`, then
-  runs `pip check` to verify the zoid6-owned dependencies are already present.
+  the target venv if needed, installs `cryptography` and `passlib`, installs the
+  `postoffice` wheel with `--no-deps`, then runs `pip check`. `bbsengine6` stays
+  owned by the zoid6 venv deployment.
   Its wheel manifest and editable/install verification loops contain only the
   Postoffice distribution.
 

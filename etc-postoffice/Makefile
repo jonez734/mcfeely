@@ -31,11 +31,11 @@ help:
 	@echo "Variables:"
 	@echo "  DESTDIR=/path      Stage files below /path"
 	@echo "  POSTOFFICE_CONFIG  JSON path (default: package-data src/postoffice/postoffice.json)"
-	@echo "  POSTOFFICE_ADMIN_MONIKER=jam  Test-only renderer override"
+	@echo "  POSTOFFICE_ADMIN_MONIKER=jam  Renderer override for an explicit host admin"
 	@echo ""
 	@echo "Example:"
 	@echo "  sudo make install POSTOFFICE_ADMIN_MONIKER=your-cyrus-admin"
-	@echo "  sudo make install POSTOFFICE_ADMIN_MONIKER=jam  # isolated test only"
+	@echo "  sudo make install POSTOFFICE_ADMIN_MONIKER=jam  # explicit Minotaur admin"
 
 install: $(CONFIG_FILES) $(PAM_FILES) $(SHARED_PAM_TEMPLATE) $(SYSTEMD_FILES)
 	@echo "Installing Cyrus configuration to standard system paths..."

@@ -65,8 +65,20 @@ postoffice --install
 
 `--install` runs the normal database startup migrations and exits without
 opening the interactive menu. It creates missing tables, including
-`postoffice.sasl_password`. It does not install system configuration files;
-that separate operation is `postoffice install-postoffice`.
+`postoffice.sasl_password`, creates the configured passwordless Cyrus SQL role
+when needed, and applies its least-privilege grants from packaged SQL. It must
+connect as a PostgreSQL superuser. Existing databases must first have the BBS
+Engine `engine.__member.accountexpires` migration
+(`sql/008_add_member_accountexpires.sql`); install stops before role creation
+and Postoffice DDL if that prerequisite is missing. It also requires the
+engine-level `engine.member_is_approved(text)` helper from bbsengine6 startup.
+Cyrus approval checks use that reusable SECURITY DEFINER function rather than
+the legacy `engine.__member.approved` column. The helper uses the
+canonical `APPROVED` flag; expiry is read directly from `engine.__member`, so
+the Cyrus query does not require the member view to expose `accountexpires`.
+The engine helper owner needs only `SELECT (moniker)` on the view. It
+does not install system
+configuration files; that separate operation is `postoffice install-postoffice`.
 
 Connections verify the Cyrus certificate and hostname by default. For a
 private CA, configure `cafile` or `capath`; the checker also supports:

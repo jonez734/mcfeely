@@ -378,7 +378,7 @@ def check_key_setup(verbose: bool = True) -> bool:
         return False
 
 
-def main():
+def _cli_main():
     """Main entry point for command-line usage."""
     import argparse
 
@@ -531,7 +531,7 @@ Examples:
 
 
 if __name__ == "__main__":
-    main()
+    _cli_main()
 
 
 def init(args, **kwargs) -> bool:
@@ -592,7 +592,91 @@ def _ensure_owner_obj_role(args, conn) -> bool:
     return True
 
 
-def _report_objects_status(args, conn) -> None:
+def _check_cyrus_sasl_role(args, conn) -> bool:
+    """Role-existence guard used by install and startup; performs no DDL."""
+    from bbsengine6 import database, io
+    from postoffice.config import get_postoffice_sasl_database_role
+
+    try:
+        role = get_postoffice_sasl_database_role(required=True)
+    except ValueError as exc:
+        io.echo(f"Postoffice Cyrus DB role config is invalid: {exc}", level="error")
+        return False
+    if role is None:
+        io.echo("Postoffice Cyrus DB role config is missing", level="error")
+        return False
+
+    if database.rolexists(args, role, conn=conn) is not True:
+        io.echo(
+            f"Postoffice requires PostgreSQL role {role}; run "
+            "postoffice --install as a PostgreSQL superuser to create it",
+            level="error",
+        )
+        return False
+    return True
+
+
+def verify_startup(args, **kwargs) -> bool:
+    """Read-only startup check: Cyrus's PostgreSQL role must exist."""
+    from bbsengine6 import database
+
+    def _verify(conn) -> bool:
+        return _check_cyrus_sasl_role(args, conn)
+
+    conn = kwargs.get("conn")
+    if conn is not None:
+        return _verify(conn)
+
+    pool = kwargs.get("pool")
+    if pool is None:
+        with database.context_pool(
+            args, dbname=getattr(args, "databasename", None)
+        ) as pool:
+            with database.connect(args, pool=pool) as conn:
+                return _verify(conn)
+    with database.connect(args, pool=pool) as conn:
+        return _verify(conn)
+
+
+def _set_sasl_database_role_setting(conn) -> bool:
+    """Set the validated configured role for the packaged grants migration."""
+    from bbsengine6 import io
+
+    from .config import get_postoffice_sasl_database_role
+
+    try:
+        role = get_postoffice_sasl_database_role(required=True)
+    except ValueError as exc:
+        io.echo(f"Postoffice Cyrus DB role config is invalid: {exc}", level="error")
+        return False
+    if role is None:
+        io.echo("Postoffice Cyrus DB role config is missing", level="error")
+        return False
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT set_config('postoffice.sasl_database_role', %s, true)",
+            (role,),
+        )
+    return True
+
+
+def _apply_cyrus_sasl_grants(args, conn) -> bool:
+    """Set the configured role and run packaged grants SQL on every install."""
+    if not _set_sasl_database_role_setting(conn):
+        return False
+
+    from bbsengine6 import database
+
+    return database.importsql(
+        args,
+        "cyrus_sasl_grants.sql",
+        conn=conn,
+        package="postoffice",
+    )
+
+
+def _report_objects_status(args, conn) -> bool:
     """Report postoffice's object status from its shipped manifest. Read-only.
 
     Informational: a partial or not-installed status is printed, not fatal. zoid6's
@@ -610,12 +694,13 @@ def _report_objects_status(args, conn) -> None:
         report = objects.check_objects(args, manifest, conn=conn)
     except Exception as exc:  # noqa: BLE001 - reporting must never stop startup
         io.echo(f"postoffice object status unavailable: {exc}", level="error")
-        return
+        return False
     total = len(manifest.objects)
     level = "ok" if report.status == objects.STATUS_INSTALLED else "error"
     io.echo(f"postoffice objects: {report.status} ({len(report.present)}/{total})", level=level)
     for obj in report.missing:
         io.echo(f"  missing: {obj.label()}", level="error")
+    return report.status == objects.STATUS_INSTALLED
 
 
 def startup_main(args, **kwargs) -> bool:
@@ -624,6 +709,10 @@ def startup_main(args, **kwargs) -> bool:
     def _work(conn):
         io.echo("running postoffice startup...")
 
+        # Refuse before any schema/object DDL if the host-owned Cyrus SQL role
+        # has not been installed yet.
+        if not _check_cyrus_sasl_role(args, conn):
+            return False
         # --- schema ---
         io.echo(f"{{var:labelcolor}}schema {{var:valuecolor}}postoffice{{var:labelcolor}}: ", end="")
         # The schema stays with zoid6 (the install's schema owner, as for casino).
@@ -687,7 +776,16 @@ def startup_main(args, **kwargs) -> bool:
             conn.rollback()
             return False
 
-        _report_objects_status(args, conn)
+        io.echo("Cyrus SQL grants: ", end="")
+        if not _apply_cyrus_sasl_grants(args, conn):
+            io.echo("fail", level="error")
+            conn.rollback()
+            return False
+        io.echo("ok", level="ok")
+
+        if not _report_objects_status(args, conn):
+            conn.rollback()
+            return False
         io.echo("postoffice startup complete", level="ok")
         conn.commit()
         return True
@@ -704,14 +802,13 @@ def startup_main(args, **kwargs) -> bool:
 
 
 def main(args, **kwargs) -> bool:
-    """bbsengine6 module-conventional main entry.
+    """Read-only bbsengine6 startup hook; installation is explicit.
 
-    Delegates to startup_main. Required so the bbsengine6 startup chain
-    can dispatch into postoffice.startup via runmodule(args, "startup",
-    package="postoffice") -- same shape as casino's startup chain
-    dispatching into casino.startup.checkcasino.
+    ``bbsengine6.module.run(args, "startup", package="postoffice")``
+    dispatches here to verify the configured Cyrus PostgreSQL role. DDL is
+    reserved for ``postoffice --install`` and ``startup_main``.
     """
-    return startup_main(args, **kwargs)
+    return verify_startup(args, **kwargs)
 
 
 __all__ = [
@@ -726,5 +823,6 @@ __all__ = [
     "access",
     "buildargs",
     "startup_main",
+    "verify_startup",
     "main",
 ]

@@ -19,6 +19,10 @@ PIP ?= $(PYTHON) -m pip
 OUTDIR ?= dist/
 WHEEL_PACKAGES := $(DIST_NAME)
 
+# Postoffice-only runtime dependencies. bbsengine6 and bed are supplied by zoid6's shared venv.
+# Keep these versions aligned with [project].dependencies in pyproject.toml.
+POSTOFFICE_RUNTIME_DEPS := "cryptography>=41.0.0" "passlib>=1.7.4"
+
 DEPLOY_EDITABLE ?=
 DEPLOY_WITH_DEPS ?=
 DEPLOY_UPGRADE ?=
@@ -62,8 +66,8 @@ help:
 	@echo "  uninstall-sysusers Remove sysusers.d/postoffice.conf"
 	@echo "  install-tmpfiles   Create /var/lib/postoffice via systemd-tmpfiles"
 	@echo "  uninstall-tmpfiles Remove tmpfiles.d/postoffice.conf"
-	@echo "  install-venv       Build/install the $(DIST_NAME) wheel into \$$VIRTUAL_ENV"
-	@echo "  venv               Install the $(DIST_NAME) wheel into DEPLOY_PREFIX (or ~/.venv)"
+	@echo "  install-venv       Install Postoffice runtime dependencies and wheel into \$$VIRTUAL_ENV"
+	@echo "  venv               Install Postoffice and its runtime dependencies into DEPLOY_PREFIX"
 	@echo "  uninstall-venv     Remove only $(DIST_NAME) from the selected venv"
 	@echo "  restorecon         Relabel venv binaries for SELinux (Fedora/RHEL)"
 	@echo "  install-systemd    (no postoffice service units remain)"
@@ -180,7 +184,9 @@ define verify-install
 			echo "verify-install: no wheel matching $$pkg-*.whl in $(1)" >&2; \
 			exit 1; \
 		fi; \
-		EXPECTED_FROM_FILENAME=$$(basename "$$WHEEL" | sed -E 's/^$$pkg-(.+)-py3-none-any\.whl$$/\1/'); \
+		WHEEL_NAME=$${WHEEL##*/}; \
+		EXPECTED_FROM_FILENAME=$${WHEEL_NAME#$$pkg-}; \
+		EXPECTED_FROM_FILENAME=$${EXPECTED_FROM_FILENAME%-py3-none-any.whl}; \
 		EXPECTED_FROM_METADATA=$$(unzip -p "$$WHEEL" '*/METADATA' 2>/dev/null | awk -F': ' '/^Version: / {print $$2; exit}'); \
 		echo "=== verify-install ($$pkg) ==="; \
 		echo "  wheel filename Version: $$EXPECTED_FROM_FILENAME"; \
@@ -249,11 +255,12 @@ install-venv:
 	$(call PREPARE_BUILD,$(CURDIR))
 	$(PYTHON) -m build --no-isolation --wheel --outdir $(WHEEL_DIR) $(CURDIR)
 	@$(precheck-editable)
+	$(PIP) install --no-cache-dir $(POSTOFFICE_RUNTIME_DEPS)
 	$(PIP) install $(PIP_UPGRADE_FLAG) --no-deps $(WHEEL_DIR)/$(DIST_NAME)-*.whl
 	@$(call verify-install,$(WHEEL_DIR))
 	$(OPERATOR_PYTHON) -m pip check
 	rm -rf $(WHEEL_DIR)
-	@echo "Installed $(DIST_NAME) wheel into $(OPERATOR_VENV) (other dependencies left untouched)"
+	@echo "Installed $(DIST_NAME) and its direct runtime dependencies into $(OPERATOR_VENV)"
 
 uninstall-venv:
 	@echo "$(DIST_NAME) installs into the selected venv (\$$VIRTUAL_ENV / DEPLOY_PREFIX)."

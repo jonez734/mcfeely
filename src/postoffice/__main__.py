@@ -6,6 +6,7 @@
 import sys
 import argparse
 import configparser
+import getpass
 import os
 import subprocess
 import termios
@@ -20,7 +21,10 @@ from bbsengine6.menu_next import MenuOption
 from bbsengine6 import database, member, util
 from . import startup
 from .dates import format_datestamp
-from .config import load_config as load_postoffice_config
+from .config import (
+    get_postoffice_database_name,
+    load_config as load_postoffice_config,
+)
 from .imap_checker import IMAPChecker
 from .tui.message_interface import run as _message_interface_run
 from .tui.cyrus_admin import run as _cyrus_admin_run
@@ -399,15 +403,47 @@ def handle_startup_check(args: argparse.Namespace) -> bool:
     return startup.check_key_setup(verbose=args.verbose)
 
 
+def _has_interactive_tty() -> bool:
+    return sys.stdin.isatty() and sys.stderr.isatty()
+
+
+def _get_sasl_password(args: argparse.Namespace, action: str) -> str | None:
+    """Read a SASL-only password without putting it in argv by default."""
+    password = getattr(args, "password", None)
+    if password is not None:
+        if not getattr(args, "allow_insecure_password_arg", False):
+            echo(
+                "Refusing plaintext --password; omit it for a hidden prompt, "
+                "or use --allow-insecure-password-arg for controlled automation",
+                level="error",
+            )
+            return None
+        if not password:
+            echo("Password cannot be empty", level="error")
+            return None
+        echo("Warning: password supplied in argv may be visible to local processes", level="warning")
+        return password
+
+    if not _has_interactive_tty():
+        echo("A terminal is required for the hidden SASL password prompt", level="error")
+        return None
+    try:
+        password = getpass.getpass(f"New SASL-only password for {action}: ")
+        confirmation = getpass.getpass("Confirm SASL-only password: ")
+    except (EOFError, KeyboardInterrupt):
+        echo("Password entry cancelled", level="warning")
+        return None
+    if not password:
+        echo("Password cannot be empty", level="error")
+        return None
+    if password != confirmation:
+        echo("Passwords do not match", level="error")
+        return None
+    return password
+
+
 def handle_sasl_password(args: argparse.Namespace) -> int:
-    """Handle sasl-password command for SASL password management."""
-    key = startup.get_encryption_key()
-    if key is None:
-        echo("Error: Encryption key not available", level="error")
-        echo(
-            "Please run 'python -m postoffice startup-check' to diagnose", level="error"
-        )
-        return 1
+    """Handle sasl-password command for independent IMAP/SASL passwords."""
 
     pool = None
     is_sysop = getattr(args, "issuperuser", False)
@@ -446,9 +482,8 @@ def handle_sasl_password(args: argparse.Namespace) -> int:
     from . import sasl_password
 
     if action == "set":
-        password = args.password
-        if not password:
-            echo("Error: --password is required for 'set' action", level="error")
+        password = _get_sasl_password(args, action)
+        if password is None:
             return 1
         try:
             success = sasl_password.set_sasl_password(
@@ -526,9 +561,8 @@ def handle_sasl_password(args: argparse.Namespace) -> int:
         return 0
 
     elif action == "reset":
-        password = args.password
-        if not password:
-            echo("Error: --password is required for 'reset' action", level="error")
+        password = _get_sasl_password(args, action)
+        if password is None:
             return 1
         try:
             success, error = sasl_password.set_sasl_password_for_sync(
@@ -685,6 +719,9 @@ def handle_menu(args: argparse.Namespace) -> int:
 
     # If user is BBS engine sysop, ask if they want to admin postoffice
     is_sysop = getattr(args, "issuperuser", False)
+    if getattr(args, "_postoffice_bed_authenticated", False):
+        # Preserve Postoffice's explicit admin-mode confirmation for a BBS SYSOP.
+        is_sysop = False
     if is_bbsengine_sysop and not is_sysop:
         try:
             echo("")
@@ -926,6 +963,9 @@ def handle_accounts(args: argparse.Namespace) -> int:
 
     pool = None
     is_sysop = getattr(args, "issuperuser", False)
+    if getattr(args, "_postoffice_bed_authenticated", False):
+        # Preserve the explicit Postoffice admin-mode confirmation after Bed auth.
+        is_sysop = False
     current_user = getattr(args, "loginid", None)
 
     if current_user is None:
@@ -1343,7 +1383,8 @@ Commands:
 
 Options:
   --verbose                          Show verbose output
-  --install                          Install/verify database schema and exit
+  --install                          Superuser-gated schema install, then exit
+  --startup                          Read-only cyrus_sasl role check, then exit
   --help, -h                         Show this help
   --version                          Show version
   --imaphost HOST                    IMAP server host (TUI and imap-check)
@@ -1365,6 +1406,7 @@ Options:
 Examples:
   python -m postoffice                          (runs menu)
   postoffice --install                          (install/verify Postoffice database schema)
+  postoffice --startup                          (verify cyrus_sasl role; read-only)
   python -m postoffice imap-check
   python -m postoffice imap-check --verbose
   python -m postoffice imap-check --imaphost mail.example.com
@@ -1392,10 +1434,16 @@ Examples:
         action="store_true",
         help="Show version",
     )
-    parser.add_argument(
+    install_group = parser.add_mutually_exclusive_group()
+    install_group.add_argument(
         "--install",
         action="store_true",
-        help="Install/verify Postoffice database schema and exit",
+        help="Superuser-gated Postoffice schema install and exit",
+    )
+    install_group.add_argument(
+        "--startup",
+        action="store_true",
+        help="Read-only check that the cyrus_sasl PostgreSQL role exists, then exit",
     )
     parser.add_argument(
         "--imaphost",
@@ -1497,18 +1545,30 @@ Examples:
         "--password",
         type=str,
         dest="password",
-        help="Password value (for set/reset actions)",
+        help="Insecure legacy password value; omit to use the hidden prompt",
+    )
+    parser.add_argument(
+        "--allow-insecure-password-arg",
+        action="store_true",
+        help=argparse.SUPPRESS,
     )
 
-    defaults = {
-        # TODO(postoffice-config): databasename intentionally has no
-        # default here. Long-term, postoffice should load DB params
-        # from a JSON config file and default missing entries to the
-        # literal sentinel "NEEDINFO". See TODO.md entry.
-        "databasehost": "localhost",
-        "databaseport": 5432,
-    }
+    root_config = load_postoffice_config()
+    defaults = {"databasename": get_postoffice_database_name(root_config)}
+    database_config = root_config.get("database", {})
+    for config_key, arg_key in (
+        ("host", "databasehost"),
+        ("port", "databaseport"),
+        ("user", "databaseuser"),
+        ("password", "databasepassword"),
+    ):
+        if config_key in database_config:
+            defaults[arg_key] = database_config[config_key]
     database.buildargdatabasegroup(parser, defaults)
+
+    from . import auth as postoffice_auth
+
+    postoffice_auth.buildargs(None, parser=parser)
 
     return parser
 
@@ -1586,20 +1646,14 @@ def main(args: Any, **kwargs):
         echo(version_postoffice(parsed))
         return True
 
-    # bbsengine6 startup chain (mirrors casino.__main__._run_direct).
-    # Runs the bbsengine6 stage_zero/stage_one startup which in turn
-    # chains into postoffice.startup.startup_main via the postoffice
-    # module's startup hook. Same shape as bin/casino.
+    # Explicit installer and read-only startup verifier use the canonical
+    # bbsengine6 module.run() dispatch path. Install performs DDL; startup does not.
     from bbsengine6 import module as bbsengine6_module
-    if bbsengine6_module.runmodule(parsed, "startup", package="bbsengine6") is False:
-        echo("bbsengine6 startup failed", level="error")
-        return False
 
-    # The startup chain above installs Postoffice's schema migrations. This
-    # explicit flag gives operators a non-interactive install-only invocation.
     if getattr(parsed, "install", False):
-        echo("Postoffice database schema installed and verified.", level="ok")
-        return True
+        return bbsengine6_module.run(parsed, "install", package="postoffice") is not False
+    if getattr(parsed, "startup", False):
+        return bbsengine6_module.run(parsed, "startup", package="postoffice") is not False
 
     # Route commands
     command_map = {
@@ -1624,6 +1678,48 @@ def main(args: Any, **kwargs):
         echo()
         echo(help_postoffice(parsed))
         return False
+
+    # Member-facing commands authenticate against Bed. A valid saved token is
+    # reconnected; a missing/rejected token falls through to Bed's hidden
+    # password prompt. Setup, startup, and IMAP diagnostics remain exempt.
+    bed_auth_commands = {
+        "menu",
+        "tui",
+        "notify",
+        "accounts",
+        "addresses",
+        "projects",
+        "sasl-password",
+    }
+    authenticated_moniker = None
+    if parsed.command in bed_auth_commands:
+        from .auth import authenticate as authenticate_with_bed
+
+        authenticated_moniker = authenticate_with_bed(parsed)
+        if not authenticated_moniker:
+            return False
+        parsed.loginid = authenticated_moniker
+
+    if authenticated_moniker is not None:
+        # Runtime member commands use Postoffice's read-only startup
+        # verifier. The bbsengine6 startup chain is a privileged bootstrap
+        # path (stage_zero can create databases/roles/schemas) and must not
+        # run as an ordinary authenticated member. Setup and IMAP-only
+        # diagnostics intentionally do not enter this DB-backed path.
+        if bbsengine6_module.run(parsed, "startup", package="postoffice") is False:
+            echo("Postoffice startup check failed", level="error")
+            return False
+        try:
+            with database.context_pool(
+                parsed, dbname=parsed.databasename
+            ) as pool:
+                parsed.issuperuser = check_sysop_flag(
+                    parsed, authenticated_moniker, pool
+                )
+        except Exception:
+            echo_traceback("Could not check Postoffice SYSOP flag")
+            return False
+        parsed._postoffice_bed_authenticated = True
 
     result = handler(parsed)
     if result is True or result is None or result == 0:

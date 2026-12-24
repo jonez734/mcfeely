@@ -69,8 +69,8 @@ COMMENT ON COLUMN postoffice.sasl_password.enabled IS
 -- postoffice role can manage passwords
 GRANT ALL ON postoffice.sasl_password TO postoffice;
 
--- imapd role can read for authentication (daemon only)
-GRANT SELECT ON postoffice.sasl_password TO imapd;
+-- Cyrus SQL role column grants are applied by the packaged
+-- src/postoffice/sql/cyrus_sasl_grants.sql during postoffice --install.
 
 -- Allow sequence for primary key (if using serial)
 GRANT USAGE, SELECT ON SEQUENCE postoffice.sasl_password_id_seq TO postoffice;

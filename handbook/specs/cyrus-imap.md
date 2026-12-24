@@ -13,8 +13,8 @@ message composition, reply-all, and forwarding are not implemented.
 ## Connection and identity
 
 - Interactive TUI sessions authenticate to Cyrus as the BBS member. The member's
-  inbound password is read through Postoffice's password service; the member moniker
-  is the default Cyrus login name.
+  inbound IMAP password is read through Postoffice's password service and is
+  separate from the shell password; the member moniker is the default login name.
 - Shared-folder visibility and permissions are enforced by Cyrus ACLs. Postoffice
   must not substitute a shared service login for an interactive member.
 - TLS certificate and hostname verification are enabled by default. Prefer implicit
@@ -58,17 +58,25 @@ they do not become interactive user credentials.
 
 The `postoffice.admin_moniker` key in package-data
 `postoffice/postoffice.json` selects the Cyrus `admins:` principal.
-`POSTOFFICE_ADMIN_MONIKER` overrides it for a one-time render; `jam` is intended
-only for an isolated test instance. The packaged default is blank so the Cyrus
-administrator must be selected explicitly.
+`POSTOFFICE_ADMIN_MONIKER` overrides it for a one-time render. The configured
+moniker is `jam`, which will remain the Cyrus admin as it is promoted to
+production; ensure its account stays enabled, approved, and unexpired.
 The install renderer places this value into Cyrus's `imapd.conf` because Cyrus
 does not read the Postoffice JSON file directly. This server-admin identity is
 separate from the Postoffice TUI's BBS `issysop` authorization.
 
-When using SQL auxprop, the selected principal must also exist in the BBS member
-database with an enabled, approved, unexpired SASL password hash. Configure the
-admin moniker before switching authentication modes and verify its Cyrus admin
-login before removing any break-glass path.
+Minotaur uses Cyrus SASL SQL auxprop through a PostgreSQL Unix socket with peer
+authentication (`cyrus` OS user mapped to the read-only `cyrus_sasl` DB role).
+The SQL query requires an enabled hash, zoid6's canonical `APPROVED` member
+flag, and an unexpired account. It reads the flag through the reusable
+bbsengine6 `engine.member_is_approved(text)` SECURITY DEFINER function rather
+than the legacy `engine.__member.approved` boolean column. Deploy and run the
+updated bbsengine6 startup before Postoffice install so the helper exists.
+The `sasl-password set` command prompts without echo when `--password` is
+omitted; `scripts/set_sasl_password.py` is the OpenSSL-backed reusable option.
+Do not put a live password in argv or chat. Configuration is deployed
+through `zoidlan/minotaur/cyrus/Makefile`; install/daemon-reload and Cyrus
+restart are separate actions.
 
 ## IMAP behavior
 

@@ -1,18 +1,15 @@
 # tests/test_postoffice_startup_guard.py
-# Tests for the bbsengine6 startup guard at the top of
+# Tests for the read-only Postoffice startup guard at the top of
 # postoffice.__main__.main and the postoffice module's startup hook.
 #
-# Mirrors the casino pattern: bin/casino calls runmodule(args, "startup",
-# package="bbsengine6") at the top of its direct-mode branch. We do
-# the same in postoffice.__main__.main so that every invocation of
-# bin/postoffice (or `python -m postoffice`) runs the full bbsengine6
-# startup chain, which transitively runs postoffice.startup.startup_main
-# via the postoffice module's `startup` hook.
+# Postoffice dispatches startup and install through bbsengine6.module.run().
+# The startup hook is read-only; explicit install is the only DDL path.
 
 import argparse
 import os
 import sys
 import unittest
+from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -25,33 +22,35 @@ def _make_parsed_args(command="menu", **overrides):
     args.verbose = False
     args.debug = False
     args.loginid = None
+    args.databasename = "zoid6"
     for k, v in overrides.items():
         setattr(args, k, v)
     return args
 
 
 class TestPostofficeMainRunsStartupGuard(unittest.TestCase):
-    """postoffice.__main__.main must invoke
-    runmodule(args, "startup", package="bbsengine6") before any
-    subcommand handler runs."""
+    """Normal CLI invokes the Postoffice read-only check before handlers."""
 
     def test_startup_guard_runs_before_subcommand(self):
         from postoffice import __main__ as postoffice_main
 
         with patch(
-            "bbsengine6.module.runmodule", return_value=True
-        ) as mock_runmodule, \
+            "bbsengine6.module.run", return_value=True
+        ) as mock_run, \
+             patch("postoffice.auth.authenticate", return_value="jam"), \
+             patch.object(postoffice_main.database, "context_pool", return_value=nullcontext(object())), \
+             patch.object(postoffice_main, "check_sysop_flag", return_value=False), \
              patch.object(postoffice_main, "handle_menu", return_value=True) as mock_handler:
             parsed = _make_parsed_args(command="menu")
             postoffice_main.main(parsed)
 
         # Startup guard was called.
-        self.assertTrue(mock_runmodule.called)
+        self.assertTrue(mock_run.called)
         # First positional call args: (parsed, "startup").
-        first_call = mock_runmodule.call_args_list[0]
+        first_call = mock_run.call_args_list[0]
         self.assertEqual(first_call[0][0], parsed)
         self.assertEqual(first_call[0][1], "startup")
-        self.assertEqual(first_call[1].get("package"), "bbsengine6")
+        self.assertEqual(first_call[1].get("package"), "postoffice")
         # Subcommand handler ran AFTER the startup guard.
         self.assertTrue(mock_handler.called)
 
@@ -59,15 +58,16 @@ class TestPostofficeMainRunsStartupGuard(unittest.TestCase):
         from postoffice import __main__ as postoffice_main
 
         with patch(
-            "bbsengine6.module.runmodule", return_value=False
-        ) as mock_runmodule, \
+            "bbsengine6.module.run", return_value=False
+        ) as mock_run, \
+             patch("postoffice.auth.authenticate", return_value="jam"), \
              patch.object(postoffice_main, "handle_menu", return_value=True) as mock_handler, \
              patch("postoffice.__main__.echo"):
             parsed = _make_parsed_args(command="menu")
             result = postoffice_main.main(parsed)
 
         # Startup guard was called.
-        self.assertTrue(mock_runmodule.called)
+        self.assertTrue(mock_run.called)
         # Subcommand handler did NOT run.
         self.assertFalse(mock_handler.called)
         # main() returned False (failure).
@@ -78,21 +78,21 @@ class TestPostofficeMainRunsStartupGuard(unittest.TestCase):
         from postoffice import __main__ as postoffice_main
 
         with patch(
-            "bbsengine6.module.runmodule", return_value=True
-        ) as mock_runmodule, \
+            "bbsengine6.module.run", return_value=True
+        ) as mock_run, \
              patch("postoffice.__main__.echo"):
             parsed = _make_parsed_args(command="menu", version=True)
             result = postoffice_main.main(parsed)
 
         # No startup guard for --version.
-        self.assertFalse(mock_runmodule.called)
+        self.assertFalse(mock_run.called)
         self.assertTrue(result)
 
 
 class TestPostofficeStartupHook(unittest.TestCase):
     """postoffice (the package) exposes ``init`` as its bbsengine6
     module-conventional hook, matching casino's pattern. It delegates
-    to startup.startup_main when given a pool."""
+    to startup.verify_startup when given a pool."""
 
     def test_package_has_init_hook(self):
         import postoffice
@@ -105,8 +105,8 @@ class TestPostofficeStartupHook(unittest.TestCase):
         result = postoffice.init(MagicMock(), pool=None)
         self.assertTrue(result)
 
-    def test_package_init_delegates_to_startup_main(self):
-        """When a pool is supplied, init delegates to startup.startup_main."""
+    def test_package_init_delegates_to_verify_startup(self):
+        """When a pool is supplied, init delegates to startup.verify_startup."""
         import postoffice
         postoffice_startup_mod = sys.modules["postoffice.startup"]
 
@@ -114,11 +114,11 @@ class TestPostofficeStartupHook(unittest.TestCase):
         mock_pool = MagicMock()
 
         with patch.object(
-            postoffice_startup_mod, "startup_main", return_value=True
-        ) as mock_startup_main:
+            postoffice_startup_mod, "verify_startup", return_value=True
+        ) as mock_verify_startup:
             result = postoffice.init(mock_args, pool=mock_pool)
 
-        mock_startup_main.assert_called_once_with(mock_args, pool=mock_pool)
+        mock_verify_startup.assert_called_once_with(mock_args, pool=mock_pool)
         self.assertTrue(result)
 
     def test_package_init_returns_false_on_delegate_failure(self):
@@ -129,7 +129,7 @@ class TestPostofficeStartupHook(unittest.TestCase):
         mock_pool = MagicMock()
 
         with patch.object(
-            postoffice_startup_mod, "startup_main", return_value=False
+            postoffice_startup_mod, "verify_startup", return_value=False
         ):
             result = postoffice.init(mock_args, pool=mock_pool)
 
@@ -138,20 +138,19 @@ class TestPostofficeStartupHook(unittest.TestCase):
 
 class TestPostofficeStartupMainDelegate(unittest.TestCase):
     """postoffice.startup.main() is a thin delegate that calls
-    startup_main(). Required so bbsengine6.startup.main can dispatch
-    into postoffice.startup via runmodule(args, "startup",
-    package="postoffice") -- same shape as casino.startup.main."""
+    verify_startup(). This is the read-only startup path; DDL is reserved
+    for the explicit install module dispatched by bbsengine6.module.run()."""
 
     def test_main_delegates_to_startup_main(self):
         postoffice_startup_mod = sys.modules["postoffice.startup"]
 
         mock_args = MagicMock()
         with patch.object(
-            postoffice_startup_mod, "startup_main", return_value=True
-        ) as mock_startup_main:
+            postoffice_startup_mod, "verify_startup", return_value=True
+        ) as mock_verify_startup:
             result = postoffice_startup_mod.main(mock_args, conn="fake-conn")
 
-        mock_startup_main.assert_called_once_with(
+        mock_verify_startup.assert_called_once_with(
             mock_args, conn="fake-conn"
         )
         self.assertTrue(result)
@@ -161,7 +160,7 @@ class TestPostofficeStartupMainDelegate(unittest.TestCase):
 
         mock_args = MagicMock()
         with patch.object(
-            postoffice_startup_mod, "startup_main", return_value=False
+            postoffice_startup_mod, "verify_startup", return_value=False
         ):
             result = postoffice_startup_mod.main(mock_args)
 

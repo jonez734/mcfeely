@@ -5,6 +5,10 @@ existing `cyrus-imapd` unit and certificate paths. They are source templates;
 the Makefile installs them to Cyrus's standard paths. It does not initialize
 the mailbox database or restart Cyrus.
 
+Minotaur's active config is SQL auxprop and lives under
+`zoidlan/minotaur/cyrus/`. This `etc-postoffice` template/Makefile is the legacy
+generic saslauthd/PAM path; do not use it to configure Minotaur's SQL auth.
+
 ## Install destinations
 
 | Source | Target |
@@ -37,9 +41,9 @@ ports 143/993; Cyrus drops worker privileges to `cyrus:mail` as set in
 2. The JSON configuration ships as package data at
    `postoffice/postoffice.json` (source: `src/postoffice/postoffice.json`). Set
    `postoffice.admin_moniker` there before building the wheel, or pass
-   `POSTOFFICE_ADMIN_MONIKER` to the installer. The package default is blank so
-   an administrator is selected explicitly. `jam` is test-only; do not make it
-   a production Cyrus admin unless that is the explicit policy.
+   `POSTOFFICE_ADMIN_MONIKER` to the installer. The configured moniker is `jam`,
+   as chosen for this server; keep its BBS/SASL account enabled, approved, and
+   unexpired as it is promoted to production.
 3. Ensure these TLS files already exist and match:
    - `/etc/pki/cyrus-imapd/cyrus-imapd.pem`
    - `/etc/pki/cyrus-imapd/cyrus-imapd-key.pem`
@@ -47,10 +51,10 @@ ports 143/993; Cyrus drops worker privileges to `cyrus:mail` as set in
    Keep the private key out of Git. The Cyrus process must be able to read it;
    use root ownership and a Cyrus-readable group/mode, not world-readable
    permissions.
-4. This config retains the current **saslauthd → PAM** authentication mode.
+4. This legacy config retains the **saslauthd → PAM** authentication mode.
    Ensure `saslauthd` is installed/configured with PAM and its socket is
-   `/run/saslauthd/mux`. The SQL auxprop example is deliberately not enabled;
-   its database credential/config path still needs host-specific setup.
+   `/run/saslauthd/mux`. Minotaur's SQL auxprop mode is configured separately
+   in `zoidlan/minotaur/cyrus/`.
 5. Back up existing `/etc/imapd.conf`, `/etc/cyrus.conf`,
    `/etc/imapd.annotations`, `/etc/pam.d/imap`, and the current unit before
    replacing them. Do not overwrite `/etc/pam.d/bbsengine6` without reviewing
@@ -58,28 +62,27 @@ ports 143/993; Cyrus drops worker privileges to `cyrus:mail` as set in
 
 ## Install files
 
-Use the host-specific Cyrus Makefile from the workspace root. It backs up
-existing files, invokes this low-level installer with the package-data JSON,
-and runs `systemctl daemon-reload`, but it does not restart Cyrus:
+Use the host-owned SQL Cyrus Makefile from the workspace root. Its templates and
+renderer are in `zoidlan/minotaur/cyrus/`; it backs up and rsyncs host config,
+checks the SQL role/hash over the Unix socket, and daemon-reloads systemd. It
+does not use this legacy low-level installer or restart Cyrus:
 
 ```bash
-make -C zoidlan/minotaur deploy-cyrus POSTOFFICE_ADMIN_MONIKER=jam
+make -C zoidlan/minotaur deploy-cyrus POSTOFFICE_DATABASE=YOUR_DATABASE
 ```
 
-`jam` is test-only. Set `POSTOFFICE_ADMIN_MONIKER` to the authorized Cyrus
-administrator for the target host. The low-level `etc-postoffice/Makefile`
-remains available to the host Makefile; it is not the recommended deployment
-entry point.
+The packaged admin moniker is `jam`. Set `POSTOFFICE_ADMIN_MONIKER` only when
+intentionally overriding it. The Minotaur host Makefile installs its own SQL
+config files; the low-level PAM installer in this directory is not used there.
 
 `POSTOFFICE_CONFIG_FILE` or the Make variable `POSTOFFICE_CONFIG` can point to
 an explicit alternate JSON for a one-off render; neither changes the packaged
 default location. Runtime configuration also uses the package-data JSON by
 default, with `POSTOFFICE_CONFIG_FILE` as an explicit override.
 
-The installer installs the `/etc/pam.d/imap` stack, but leaves an existing
-`/etc/pam.d/bbsengine6` in place. If that shared PAM service is missing and
-this host intentionally uses the BBS PAM helper, review `pam.d-bbsengine6`
-against the installed helper path before installing it manually.
+The legacy low-level `etc-postoffice/Makefile` can install `/etc/pam.d/imap`,
+but it leaves an existing `/etc/pam.d/bbsengine6` in place. Do not use that PAM
+path for Minotaur's SQL auxprop deployment.
 
 ## First initialization and start
 
@@ -89,8 +92,9 @@ On a **new Cyrus store only**, initialize Cyrus's databases once using the
 an existing store. Make sure `/var/lib/imap` and `/var/spool/imap` are owned by
 `cyrus:mail` before starting.
 
-After confirming the TLS files, PAM/saslauthd socket, and data directories,
-initialize a new store only if needed, then enable and restart Cyrus explicitly:
+After confirming the TLS files, PostgreSQL Unix socket, `cyrus_sasl` role, Jam's
+enabled SASL hash, and data directories, initialize a new store only if needed,
+then enable and restart Cyrus explicitly:
 
 ```bash
 sudo systemctl enable cyrus-imapd

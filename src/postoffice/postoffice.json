@@ -1,5 +1,9 @@
 {
+  "database": {
+    "name": "zoid6"
+  },
   "postoffice": {
-    "admin_moniker": ""
+    "admin_moniker": "jam",
+    "sasl_database_role": "cyrus_sasl"
   }
 }

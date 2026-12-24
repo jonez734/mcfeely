@@ -48,6 +48,45 @@ def get_postoffice_config(config: Optional[Dict[str, Any]] = None) -> Dict[str, 
     return load_explicit_config().get("postoffice", {})
 
 
+def get_postoffice_database_name(
+    config: Optional[Dict[str, Any]] = None,
+    *,
+    required: bool = True,
+) -> Optional[str]:
+    """Return the configured Postoffice database name.
+
+    Environment overrides follow the standard database CLI contract:
+    ``POSTOFFICE_DATABASE`` first, then ``BBSENGINE6_DBNAME``, then the
+    package/config ``database.name`` value.
+    """
+    root = (
+        load_config(config_file=os.environ.get("POSTOFFICE_CONFIG_FILE"))
+        if config is None
+        else config
+    )
+    database_config = root.get("database", {})
+    if not isinstance(database_config, dict):
+        raise ValueError("database config section must be an object")
+
+    value = (
+        os.environ.get("POSTOFFICE_DATABASE")
+        or os.environ.get("BBSENGINE6_DBNAME")
+        or database_config.get("name")
+    )
+    if value is None or value == "":
+        if required:
+            raise ValueError("Set database.name in postoffice.json or POSTOFFICE_DATABASE")
+        return None
+    if not isinstance(value, str):
+        raise ValueError("database.name must be a string")
+    name = value.strip()
+    if not name:
+        if required:
+            raise ValueError("database.name must not be empty")
+        return None
+    return name
+
+
 def get_postoffice_admin_moniker(
     config: Optional[Dict[str, Any]] = None,
     *,
@@ -77,6 +116,40 @@ def get_postoffice_admin_moniker(
         if required:
             raise
         return None
+
+
+def get_postoffice_sasl_database_role(
+    config: Optional[Dict[str, Any]] = None,
+    *,
+    required: bool = True,
+) -> Optional[str]:
+    """Return the PostgreSQL role Cyrus SASL SQL auxprop uses.
+
+    `POSTOFFICE_SASL_DATABASE_ROLE` overrides the packaged
+    `postoffice.sasl_database_role` value.
+    """
+    env_value = os.environ.get("POSTOFFICE_SASL_DATABASE_ROLE")
+    if config is None:
+        root = load_config(config_file=os.environ.get("POSTOFFICE_CONFIG_FILE"))
+    else:
+        root = config
+    section = root.get("postoffice", {})
+    value = env_value if env_value else section.get("sasl_database_role")
+
+    if value is None or value == "":
+        if required:
+            raise ValueError(
+                "Set postoffice.sasl_database_role or POSTOFFICE_SASL_DATABASE_ROLE"
+            )
+        return None
+    if not isinstance(value, str):
+        raise ValueError("postoffice.sasl_database_role must be a string")
+    role = value.strip()
+    if len(role) > 63 or not re.fullmatch(r"[a-z_][a-z0-9_]*", role):
+        raise ValueError(
+            "postoffice.sasl_database_role must be a lowercase unquoted PostgreSQL identifier"
+        )
+    return role
 
 
 def _validate_admin_moniker(value: Any) -> str:

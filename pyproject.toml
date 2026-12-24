@@ -9,6 +9,7 @@ description = "Postoffice IMAP client and shared mailbox tools for bbsengine6"
 requires-python = ">=3.9,<3.15"
 dependencies = [
     "bbsengine6>=0.5.1.dev20261218164342",
+    "bed>=0.6.0.dev20261218164342",
     "cryptography>=41.0.0",
     "passlib>=1.7.4",
 ]
@@ -19,7 +20,8 @@ script-files = [
 ]
 
 [tool.setuptools.package-data]
-postoffice = ["postoffice.json", "sql/*.sql", "sql/objects.json"]
+postoffice = ["postoffice.json"]
+"postoffice.sql" = ["*.sql", "objects.json"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -10,6 +10,7 @@ import pytest
 from postoffice import __main__ as postoffice_main
 from postoffice.config import (
     get_postoffice_admin_moniker,
+    get_postoffice_sasl_database_role,
     load_postoffice_defaults,
     render_cyrus_admins_config,
 )
@@ -18,13 +19,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RENDERER = PROJECT_ROOT / "etc-postoffice" / "render_imapd_conf.py"
 IMAPD_TEMPLATE = PROJECT_ROOT / "etc-postoffice" / "imapd.conf"
 INSTALLER_DIR = PROJECT_ROOT / "etc-postoffice"
+PACKAGE_JSON = PROJECT_ROOT / "src" / "postoffice" / "postoffice.json"
 
 
-def test_postoffice_json_is_packaged_with_an_unset_admin_default():
+def test_postoffice_json_is_packaged_with_jam_admin_default():
     packaged_json = resources.files("postoffice").joinpath("postoffice.json")
     assert packaged_json.is_file()
     config = json.loads(packaged_json.read_text(encoding="utf-8"))
-    assert config["postoffice"]["admin_moniker"] == ""
+    assert config["postoffice"]["admin_moniker"] == "jam"
     assert '"postoffice.json"' in (PROJECT_ROOT / "pyproject.toml").read_text(
         encoding="utf-8"
     )
@@ -37,7 +39,19 @@ def test_postoffice_defaults_load_packaged_json(monkeypatch, tmp_path):
         config_module, "get_package_data_path", lambda _name: tmp_path / "missing-bed.json"
     )
     defaults = load_postoffice_defaults()
-    assert defaults["postoffice"]["admin_moniker"] == ""
+    assert defaults["postoffice"]["admin_moniker"] == "jam"
+
+
+def test_sasl_database_role_comes_from_package_config_and_supports_override(monkeypatch):
+    packaged = json.loads(PACKAGE_JSON.read_text(encoding="utf-8"))
+    assert get_postoffice_sasl_database_role(packaged) == "cyrus_sasl"
+
+    monkeypatch.setenv("POSTOFFICE_SASL_DATABASE_ROLE", "postoffice_auth")
+    assert get_postoffice_sasl_database_role(packaged) == "postoffice_auth"
+
+    monkeypatch.setenv("POSTOFFICE_SASL_DATABASE_ROLE", "invalid role")
+    with pytest.raises(ValueError):
+        get_postoffice_sasl_database_role(packaged)
 
 
 def test_cyrus_renderer_defaults_to_postoffice_package_json():
@@ -83,6 +97,17 @@ def test_admin_moniker_is_optional_until_required():
     assert get_postoffice_admin_moniker({"postoffice": {}}) is None
     with pytest.raises(ValueError, match="admin_moniker"):
         get_postoffice_admin_moniker({"postoffice": {}}, required=True)
+
+
+@pytest.mark.parametrize(
+    "value", ["", "bad role", "UpperCase", "jam\nadmins: root", "role;DROP"]
+)
+def test_sasl_database_role_rejects_noncanonical_values(value, monkeypatch):
+    monkeypatch.delenv("POSTOFFICE_SASL_DATABASE_ROLE", raising=False)
+    with pytest.raises(ValueError):
+        get_postoffice_sasl_database_role(
+            {"postoffice": {"sasl_database_role": value}}
+        )
 
 
 @pytest.mark.parametrize("value", ["", "jam alice", "jam\nadmins: root", "jam#comment"])

@@ -3,11 +3,11 @@
 # from args.loginid with a getcurrentmoniker fallback (handle_tui,
 # handle_sasl_password).
 
+import argparse
+import os
+import sys
 import unittest
 from unittest.mock import MagicMock, patch
-import sys
-import os
-import argparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -211,16 +211,57 @@ class TestHandleSaslPasswordUserResolution(unittest.TestCase):
 
         self.assertEqual(result, 1)
 
-    def test_returns_1_when_encryption_key_unavailable(self):
-        args = self._setup_args(loginid=None, action="list")
+    def test_sasl_password_listing_does_not_require_encryption_key(self):
+        args = self._setup_args(loginid="jam", action="list")
 
-        with patch("postoffice.__main__.startup.get_encryption_key", return_value=None), \
-             patch("postoffice.__main__.database.getpool") as mock_pool:
+        with patch("postoffice.__main__.startup.get_encryption_key", return_value=None) as key, \
+             patch("postoffice.sasl_password.list_sasl_passwords", return_value=[]):
+            from postoffice.__main__ import handle_sasl_password
+            result = handle_sasl_password(args)
+
+        self.assertEqual(result, 0)
+        key.assert_not_called()
+
+    def test_set_prompts_for_sasl_password_when_password_arg_is_omitted(self):
+        args = self._setup_args(
+            loginid="jam", action="set", target_moniker="jam", password=None
+        )
+
+        with patch("postoffice.__main__._has_interactive_tty", return_value=True), \
+             patch("postoffice.__main__.getpass.getpass", side_effect=["imap-secret", "imap-secret"]) as prompt, \
+             patch("postoffice.sasl_password.set_sasl_password", return_value=True) as setter:
+            from postoffice.__main__ import handle_sasl_password
+            result = handle_sasl_password(args)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(prompt.call_count, 2)
+        setter.assert_called_once_with(args, "jam", "imap-secret", "jam")
+
+    def test_set_rejects_plaintext_argv_without_explicit_unsafe_opt_in(self):
+        args = self._setup_args(
+            loginid="jam", action="set", target_moniker="jam", password="imap-secret"
+        )
+
+        with patch("postoffice.sasl_password.set_sasl_password") as setter:
             from postoffice.__main__ import handle_sasl_password
             result = handle_sasl_password(args)
 
         self.assertEqual(result, 1)
-        mock_pool.assert_not_called()
+        setter.assert_not_called()
+
+    def test_set_rejects_mismatched_hidden_prompt_passwords(self):
+        args = self._setup_args(
+            loginid="jam", action="set", target_moniker="jam", password=None
+        )
+
+        with patch("postoffice.__main__._has_interactive_tty", return_value=True), \
+             patch("postoffice.__main__.getpass.getpass", side_effect=["one", "two"]), \
+             patch("postoffice.sasl_password.set_sasl_password") as setter:
+            from postoffice.__main__ import handle_sasl_password
+            result = handle_sasl_password(args)
+
+        self.assertEqual(result, 1)
+        setter.assert_not_called()
 
 
 if __name__ == "__main__":

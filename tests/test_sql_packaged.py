@@ -29,5 +29,15 @@ def test_every_classlist_sql_file_is_in_the_package():
 
 def test_pyproject_declares_sql_as_package_data():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert re.search(r'\[tool\.setuptools\.package-data\]\s*\npostoffice\s*=\s*\[[^\]]*"sql/\*\.sql"', text), \
-        "pyproject does not declare postoffice sql/*.sql as package data"
+    assert re.search(
+        r'\[tool\.setuptools\.package-data\].*?"postoffice\.sql"\s*=\s*\["\*\.sql",\s*"objects\.json"\]',
+        text,
+        re.DOTALL,
+    ), "pyproject does not declare the postoffice.sql package data"
+
+
+def test_sql_resource_directory_is_an_explicit_package():
+    assert (PKG_SQL / "__init__.py").is_file(), (
+        "postoffice.sql must be explicit so setuptools does not treat the data "
+        "directory as an unconfigured namespace package"
+    )
