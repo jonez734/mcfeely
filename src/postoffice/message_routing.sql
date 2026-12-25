@@ -2,16 +2,15 @@
 -- Flexible routing rules for postoffice message events
 -- Supports pattern-based mailbox names and wildcard event types.
 --
--- Renamed from notification_routing.sql as part of the notifyd -> message
--- migration; the transport is now bbsengine6.message.
+-- Routing rules for the unified bbsengine6.message transport.
 
 CREATE TABLE postoffice.message_routing (
     id BIGSERIAL PRIMARY KEY,
     mailbox_name TEXT NOT NULL,            -- Pattern: 'shared/support@%', 'shared/%', etc.
     event_type TEXT NOT NULL,              -- 'message-new', 'message-claimed', '*' for all
     actor_moniker CITEXT,                    -- Specific user or NULL for any
-    recipient_moniker CITEXT NOT NULL,       -- Who gets notified
-    notification_type TEXT,                -- Template type (optional, auto-generated if NULL)
+    recipient_moniker CITEXT NOT NULL,       -- Who receives the message
+    message_type TEXT,                      -- Message channel (optional, auto-generated if NULL)
     urgency TEXT DEFAULT 'ROUTINE',        -- ROUTINE, IMPORTANT, URGENT, CRITICAL
     delivery_method TEXT DEFAULT 'message', -- 'message' (bbsengine6.message) or future: 'email', 'chat'
     enabled BOOLEAN DEFAULT TRUE,

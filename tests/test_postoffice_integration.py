@@ -116,7 +116,7 @@ class TestZoid6DatabaseConnectivity(PostofficeIntegrationBase):
 
 
 class TestCheckSysopFlagAgainstZoid6(PostofficeIntegrationBase):
-    """``check_sysop_flag`` reads engine.map_member_flag and bails on missing rows."""
+    """``check_sysop_flag`` calls the narrow BBS Engine sysop predicate."""
 
     def _seed_flag(self, moniker: str, value: bool) -> None:
         cm, _conn, cur_cm, cur = self._cur()

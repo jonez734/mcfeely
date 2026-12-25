@@ -275,11 +275,11 @@ class TestEndToEndFlagObfuscation(unittest.TestCase):
         moniker = "alice"
         secret = os.environ.get("MCFEELY_OBFUSCATE_SECRET")
 
-        flag_from_notify = message_client.format_claim_flag(moniker, secret)
+        flag_from_message = message_client.format_claim_flag(moniker, secret)
 
         flag_from_postoffice_client = message_client.format_claim_flag(moniker, secret)
 
-        self.assertEqual(flag_from_notify, flag_from_postoffice_client)
+        self.assertEqual(flag_from_message, flag_from_postoffice_client)
 
     def test_obfuscation_produces_valid_flag(self):
         """Test obfuscation produces valid flag format."""
@@ -458,8 +458,8 @@ class TestEndToEndIMAPMonitoring(unittest.TestCase):
         self.assertEqual(removed, set())
 
 
-class TestEndToEndNotificationRouting(unittest.TestCase):
-    """End-to-end tests for notification routing."""
+class TestEndToEndMessageRouting(unittest.TestCase):
+    """End-to-end tests for BBS message routing."""
 
     def setUp(self):
         self.args = Mock()

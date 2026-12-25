@@ -200,44 +200,44 @@ class TestExtractPreview(unittest.TestCase):
 
 
 @pytest.mark.integration
-class TestNotifyNewMessages(unittest.TestCase):
-    """Test notify_new_messages service function."""
+class TestSendPostofficeMessages(unittest.TestCase):
+    """Test send_postoffice_messages service function."""
 
-    def test_notify_new_messages_calls_message_send(self):
-        """Test notify_new_messages calls bbsengine6 message_send once per envelope."""
+    def test_send_postoffice_messages_calls_message_send(self):
+        """send_postoffice_messages calls bbsengine6 message_send per envelope."""
         from postoffice.services import message as svc_message
-        from postoffice.services.message import notify_new_messages
+        from postoffice.services.message import send_postoffice_messages
 
         envelopes = [b"from a", b"from b"]
         with patch("postoffice.services.message.message_send", return_value=123) as mock_send:
-            sent = notify_new_messages(envelopes, recipients=["alice"])
+            sent = send_postoffice_messages(envelopes, recipients=["alice"])
         self.assertEqual(sent, 2)
         self.assertEqual(mock_send.call_count, 2)
 
-    def test_notify_new_messages_uses_postoffice_sender(self):
-        """Test notify_new_messages uses postoffice as sender_moniker."""
-        from postoffice.services.message import notify_new_messages
+    def test_send_postoffice_messages_uses_postoffice_sender(self):
+        """send_postoffice_messages uses postoffice as sender_moniker."""
+        from postoffice.services.message import send_postoffice_messages
 
         with patch("postoffice.services.message.message_send", return_value=123) as mock_send:
-            notify_new_messages([b"x"], recipients=["alice"])
+            send_postoffice_messages([b"x"], recipients=["alice"])
         call_kwargs = mock_send.call_args.kwargs
         self.assertEqual(call_kwargs["sender_moniker"], "postoffice")
-        self.assertEqual(call_kwargs["notification_type"], "postoffice.email")
+        self.assertEqual(call_kwargs["message_type"], "postoffice.email")
         self.assertEqual(call_kwargs["recipients"], ["alice"])
 
     def test_failed_or_non_persisted_send_is_not_counted(self):
-        from postoffice.services.message import notify_new_messages
+        from postoffice.services.message import send_postoffice_messages
 
         with patch("postoffice.services.message.message_send", return_value=0):
-            self.assertEqual(notify_new_messages([b"x"], recipients=["alice"]), 0)
+            self.assertEqual(send_postoffice_messages([b"x"], recipients=["alice"]), 0)
 
 
 @pytest.mark.integration
 class TestMailboxConfigRecipients(unittest.TestCase):
-    """MailboxConfig.recipients: per-mailbox notification targeting."""
+    """MailboxConfig.recipients: per-mailbox message targeting."""
 
     def test_recipients_default_is_none(self):
-        """An omitted recipient list disables notification safely."""
+        """An omitted recipient list disables message delivery safely."""
         from postoffice.services import MailboxConfig
 
         mb = MailboxConfig(host="imap.example.com", username="u", password="p")
@@ -303,7 +303,7 @@ class TestMailboxConfigRecipients(unittest.TestCase):
 @pytest.mark.integration
 class TestMailboxPollerRecipients(unittest.TestCase):
     """MailboxPoller passes MailboxConfig.recipients through to
-    notify_new_messages (instead of hard-coding ``@everyone``)."""
+    send_postoffice_messages (instead of hard-coding ``@everyone``)."""
 
     def _new_poller(self):
         """Return a MailboxPoller bypassing __init__."""
@@ -313,7 +313,7 @@ class TestMailboxPollerRecipients(unittest.TestCase):
 
     def test_poller_forwards_recipients(self):
         """When a mailbox configures recipients, those are passed
-        through verbatim to notify_new_messages.
+        through verbatim to send_postoffice_messages.
         """
         from postoffice.services import MailboxConfig
 
@@ -332,14 +332,14 @@ class TestMailboxPollerRecipients(unittest.TestCase):
             "postoffice.services.mailbox_poller.svc_imap.fetch_envelopes",
             return_value=([b"raw1", b"raw2"], [1, 2]),
         ), patch(
-            "postoffice.services.message.notify_new_messages",
+            "postoffice.services.message.send_postoffice_messages",
             return_value=2,
-        ) as mock_notify:
+        ) as mock_message:
             poller._check_mailbox_sync(mb)
 
-        mock_notify.assert_called_once()
+        mock_message.assert_called_once()
         mock_connect.assert_called_once_with(mb, readonly=False)
-        kwargs = mock_notify.call_args.kwargs
+        kwargs = mock_message.call_args.kwargs
         self.assertEqual(kwargs["recipients"], ["alice", "bob", "@support"])
         # The ``to`` label should reflect the configured mailbox.
         self.assertIn("shared@imap.example.com/INBOX", kwargs["to"])
@@ -355,17 +355,17 @@ class TestMailboxPollerRecipients(unittest.TestCase):
         with patch(
             "postoffice.services.mailbox_poller.svc_imap.connect",
         ) as mock_connect, patch(
-            "postoffice.services.message.notify_new_messages",
-        ) as mock_notify:
+            "postoffice.services.message.send_postoffice_messages",
+        ) as mock_message:
             poller._check_mailbox_sync(mb)
 
         mock_connect.assert_not_called()
-        mock_notify.assert_not_called()
+        mock_message.assert_not_called()
 
 
 @pytest.mark.integration
 class TestMailboxPollerMarksSeen(unittest.TestCase):
-    """The poller acknowledges UIDs only after all notifications persist."""
+    """The poller acknowledges UIDs only after all BBS messages persist."""
 
     def _new_poller(self):
         from postoffice.services import mailbox_poller
@@ -390,7 +390,7 @@ class TestMailboxPollerMarksSeen(unittest.TestCase):
             "postoffice.services.mailbox_poller.svc_imap.fetch_envelopes",
             return_value=([b"r1", b"r2", b"r3"], [1, 2, 3]),
         ), patch(
-            "postoffice.services.message.notify_new_messages",
+            "postoffice.services.message.send_postoffice_messages",
             return_value=3,
         ):
             poller._check_mailbox_sync(mb)
@@ -418,11 +418,11 @@ class TestMailboxPollerMarksSeen(unittest.TestCase):
             "postoffice.services.mailbox_poller.svc_imap.fetch_envelopes",
             return_value=([], []),
         ), patch(
-            "postoffice.services.message.notify_new_messages",
-        ) as mock_notify:
+            "postoffice.services.message.send_postoffice_messages",
+        ) as mock_message:
             poller._check_mailbox_sync(mb)
 
-        mock_notify.assert_not_called()
+        mock_message.assert_not_called()
         self.assertFalse(any(call.args[0] == "STORE" for call in mock_conn.uid.call_args_list))
 
     def test_store_failure_does_not_abort_others(self):
@@ -450,7 +450,7 @@ class TestMailboxPollerMarksSeen(unittest.TestCase):
             "postoffice.services.mailbox_poller.svc_imap.fetch_envelopes",
             return_value=([b"r1", b"r2", b"r3"], [1, 2, 3]),
         ), patch(
-            "postoffice.services.message.notify_new_messages",
+            "postoffice.services.message.send_postoffice_messages",
             return_value=3,
         ):
             poller._check_mailbox_sync(mb)
@@ -460,7 +460,7 @@ class TestMailboxPollerMarksSeen(unittest.TestCase):
             3,
         )
 
-    def test_partial_notification_failure_leaves_messages_unseen(self):
+    def test_partial_message_failure_leaves_mail_unseen(self):
         from postoffice.services import MailboxConfig
 
         poller = self._new_poller()
@@ -475,7 +475,7 @@ class TestMailboxPollerMarksSeen(unittest.TestCase):
             "postoffice.services.mailbox_poller.svc_imap.fetch_envelopes",
             return_value=([b"r1", b"r2"], [1, 2]),
         ), patch(
-            "postoffice.services.message.notify_new_messages",
+            "postoffice.services.message.send_postoffice_messages",
             return_value=1,
         ):
             poller._check_mailbox_sync(mb)
@@ -490,7 +490,7 @@ def run_tests():
     suite.addTests(loader.loadTestsFromTestCase(TestIMAPCountUnseen))
     suite.addTests(loader.loadTestsFromTestCase(TestFetchEnvelopes))
     suite.addTests(loader.loadTestsFromTestCase(TestExtractPreview))
-    suite.addTests(loader.loadTestsFromTestCase(TestNotifyNewMessages))
+    suite.addTests(loader.loadTestsFromTestCase(TestSendPostofficeMessages))
     suite.addTests(loader.loadTestsFromTestCase(TestMailboxConfigRecipients))
     suite.addTests(loader.loadTestsFromTestCase(TestMailboxPollerRecipients))
     suite.addTests(loader.loadTestsFromTestCase(TestMailboxPollerMarksSeen))

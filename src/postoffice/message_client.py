@@ -1,22 +1,17 @@
 # message_client.py
 # Integration layer for Postoffice event firing and message routing.
-# Routes events to the unified bbsengine6.message system (the "message"
-# replacement for the deleted notifyd subsystem). Functional design
+# Routes events to the unified bbsengine6.message system. Functional design
 # with helper functions.
 
 import os
 import hmac
 import hashlib
-import logging
 from typing import Optional, List, Dict, Any
 
-from bbsengine6 import database
+from bbsengine6 import database, io
 from bbsengine6.message import send as _message_send
 
 from . import lib
-
-logger = logging.getLogger(__name__)
-
 
 # --- Configuration ---
 
@@ -157,7 +152,7 @@ def is_event_enabled(
             else:
                 return True
     except Exception as e:
-        logger.exception("message_client.is_event_enabled failed: %s", e)
+        io.echo(f"message_client.is_event_enabled failed: {e}", level="error")
         return True
     finally:
         if should_close and use_conn:
@@ -194,8 +189,8 @@ def get_routing_rules(
         **kwargs: Optional - conn (database connection), pool (connection pool)
 
     Returns list of dicts with:
-    - recipient_moniker: who gets notified
-    - notification_type: template type for bbsengine6.message
+    - recipient_moniker: who receives the message
+    - message_type: channel for bbsengine6.message
     - urgency: ROUTINE, IMPORTANT, URGENT, CRITICAL
     - delivery_method: 'message' (bbsengine6.message) or future: 'email', 'chat'
     """
@@ -208,7 +203,7 @@ def get_routing_rules(
         with database.cursor(use_conn) as cur:
             cur.execute(
                 """
-                SELECT recipient_moniker, notification_type, urgency, delivery_method
+                SELECT recipient_moniker, message_type, urgency, delivery_method
                 FROM postoffice.message_routing
                 WHERE %s LIKE mailbox_name
                   AND (event_type = %s OR event_type = '*')
@@ -223,14 +218,14 @@ def get_routing_rules(
             for row in rows:
                 rule = {
                     "recipient_moniker": row[0],
-                    "notification_type": row[1] or f"mcfeely-{event_type}",
+                    "message_type": row[1] or f"mcfeely-{event_type}",
                     "urgency": row[2] or "ROUTINE",
                     "delivery_method": row[3] or "engine",
                 }
                 rules.append(rule)
             return rules
     except Exception as e:
-        logger.exception("message_client.get_routing_rules failed: %s", e)
+        io.echo(f"message_client.get_routing_rules failed: {e}", level="error")
         return []
     finally:
         if should_close and use_conn:
@@ -309,7 +304,7 @@ def _fire_event_fallback(
     Fallback event firing if the bbsengine6.message transport is unavailable.
 
     Routes through bbsengine6.message.send (the post-migration transport;
-    the legacy engine.__notify schema is gone). The rendered message is passed as
+    the previous event-routing schema is gone). The rendered message is passed as
     the template body; the message system stores it as ``content``
     after rendering.
     """
@@ -318,7 +313,7 @@ def _fire_event_fallback(
     for rule in rules:
         try:
             _message_send(
-                notification_type=rule["notification_type"],
+                message_type=rule["message_type"],
                 recipients=[rule["recipient_moniker"]],
                 template=rendered_message,
                 template_vars={},
@@ -329,14 +324,14 @@ def _fire_event_fallback(
             )
 
             if getattr(args, "debug", False):
-                logger.debug(
-                    "message_client: fired %s to %s (fallback)",
-                    event_type,
-                    rule["recipient_moniker"],
+                io.echo(
+                    f"message_client: sent {event_type} to "
+                    f"{rule['recipient_moniker']} (fallback)",
+                    level="debug",
                 )
 
         except Exception as e:
-            logger.exception("message_client fallback failed: %s", e)
+            io.echo(f"message_client fallback failed: {e}", level="error")
             failcount += 1
 
     return failcount == 0
@@ -369,7 +364,7 @@ def fire_event(
     use_conn, should_close = lib.get_db_connection(args, **kwargs)
 
     if use_conn is None:
-        logger.error("message_client.fire_event: no connection or pool provided")
+        io.echo("message_client.fire_event: no connection or pool provided", level="error")
         return False
 
     try:
@@ -382,10 +377,9 @@ def fire_event(
             conn=use_conn,
         ):
             if getattr(args, "debug", False):
-                logger.debug(
-                    "message_client.fire_event: event disabled: %s / %s",
-                    mailbox_name,
-                    event_type,
+                io.echo(
+                    f"message_client.fire_event: event disabled: {mailbox_name} / {event_type}",
+                    level="debug",
                 )
             return True  # Not an error, just disabled
 
@@ -396,27 +390,24 @@ def fire_event(
 
         if not rules:
             if getattr(args, "debug", False):
-                logger.debug(
-                    "message_client.fire_event: no routing rules: %s / %s",
-                    mailbox_name,
-                    event_type,
+                io.echo(
+                    f"message_client.fire_event: no routing rules: {mailbox_name} / {event_type}",
+                    level="debug",
                 )
             return True  # No routes = success (nothing to deliver)
 
-        # Render message for notifications
+        # Render the outgoing BBS message body.
         rendered_message = render_event_message(event_type, actor_moniker, event_data)
 
         failcount = 0
 
         for rule in rules:
             try:
-                # Route through bbsengine6.message (the unified message
-                # transport; the post-migration replacement for the
-                # legacy bbsengine6.notify package). The rendered
+                # Route through bbsengine6.message. The rendered
                 # message is used as the template body so the message
                 # system stores it as content after rendering.
                 _message_send(
-                    notification_type=rule["notification_type"],
+                    message_type=rule["message_type"],
                     recipients=[rule["recipient_moniker"]],
                     template=rendered_message,
                     template_vars={},  # We render message inline
@@ -427,14 +418,13 @@ def fire_event(
                 )
 
                 if getattr(args, "debug", False):
-                    logger.debug(
-                        "message_client: fired %s to %s",
-                        event_type,
-                        rule["recipient_moniker"],
+                    io.echo(
+                        f"message_client: sent {event_type} to {rule['recipient_moniker']}",
+                        level="debug",
                     )
 
             except Exception as e:
-                logger.exception("message_client.fire_event failed: %s", e)
+                io.echo(f"message_client.fire_event failed: {e}", level="error")
                 failcount += 1
 
         return failcount == 0

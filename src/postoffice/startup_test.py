@@ -1,6 +1,6 @@
 # startup_test.py
 # Test data generator and API verifier for postoffice
-# Creates test members, sends messages, verifies notify flow, sets up mailboxes
+# Creates test members, sends messages, verifies message flow, sets up mailboxes
 
 import argparse
 import os
@@ -8,7 +8,7 @@ import base64
 import random
 from typing import Optional
 
-# Set BBSENGINE6_DBNAME so notify functions that create their own connections use the right db
+# Set BBSENGINE6_DBNAME so message functions that create their own connections use the right db
 os.environ["BBSENGINE6_DBNAME"] = "zoid6test"
 
 from bbsengine6 import database, io, member, message as message_module
@@ -155,7 +155,7 @@ def _check_database(args) -> bool:
 def _ensure_tables(args, pool) -> bool:
     with database.connect(args, pool=pool) as conn:
         if not bbsengine6_startup_main(args, conn=conn):
-            io.echo("bbsengine6 engine/notify tables unavailable", level="error")
+            io.echo("bbsengine6 engine/message tables unavailable", level="error")
             return False
         if not startup.startup_main(args, conn=conn):
             io.echo("postoffice tables unavailable", level="error")
@@ -224,15 +224,15 @@ def _phase_messages(args, pool) -> list[tuple[int, str]]:
     return sent
 
 
-def _phase_notify_processing(args, pool, sent_ids: list[int]) -> bool:
-    io.echo("Phase 4: notify processing test...")
+def _phase_message_processing(args, pool, sent_ids: list[int]) -> bool:
+    io.echo("Phase 4: message processing test...")
 
-    notifications = message_module.get_pending_messages(
+    pending_messages = message_module.get_pending_messages(
         "alice", limit=50, database=args.databasename
     )
-    io.echo(f"  alice has {len(notifications)} notifications")
-    if not notifications:
-        io.echo("  FAIL: no notifications found for alice", level="error")
+    io.echo(f"  alice has {len(pending_messages)} pending messages")
+    if not pending_messages:
+        io.echo("  FAIL: no pending messages found for alice", level="error")
         return False
 
     unread_count = message_module.get_unread_count(
@@ -240,29 +240,29 @@ def _phase_notify_processing(args, pool, sent_ids: list[int]) -> bool:
     )
     io.echo(f"  unread count: {unread_count}")
 
-    bob_notifs = [n for n in notifications if n["sender_moniker"] == "bob"]
-    if not bob_notifs:
-        io.echo("  FAIL: no notifications from bob found for alice", level="error")
+    bob_messages = [n for n in pending_messages if n["sender_moniker"] == "bob"]
+    if not bob_messages:
+        io.echo("  FAIL: no messages from bob found for alice", level="error")
         return False
 
-    first = bob_notifs[0]
+    first = bob_messages[0]
     first_id = first["id"]
-    io.echo(f"  first bob notification: sender={first['sender_moniker']}, id={first_id}")
+    io.echo(f"  first bob message: sender={first['sender_moniker']}, id={first_id}")
 
     message_module.mark_read(first_id, "alice", database=args.databasename)
     unread_after = message_module.get_unread_count("alice", args=args, pool=pool)
     io.echo(f"  after mark_read, unread count: {unread_after}")
 
     message_module.expunge(first_id, "bob", database=args.databasename)
-    notifications_after = message_module.get_pending_messages(
+    messages_after = message_module.get_pending_messages(
         "alice", limit=10, database=args.databasename
     )
-    io.echo(f"  after expunge, notifications: {len(notifications_after)}")
-    if any(n["id"] == first_id for n in notifications_after):
-        io.echo("  FAIL: expunged notification still present", level="error")
+    io.echo(f"  after expunge, messages: {len(messages_after)}")
+    if any(n["id"] == first_id for n in messages_after):
+        io.echo("  FAIL: expunged message still present", level="error")
         return False
 
-    io.echo("  notify processing: all checks passed", level="ok")
+    io.echo("  message processing: all checks passed", level="ok")
     return True
 
 
@@ -375,7 +375,7 @@ def main(args: Optional[argparse.Namespace] = None) -> int:
                 return 1
 
         sent = _phase_messages(args, pool)
-        if not _phase_notify_processing(args, pool, [tid for tid, _ in sent]):
+        if not _phase_message_processing(args, pool, [tid for tid, _ in sent]):
             return 1
 
         if not _phase_mailboxes(args, pool):

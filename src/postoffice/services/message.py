@@ -1,22 +1,20 @@
 # postoffice/services/message.py
-# Build & send postoffice.email notifications via bbsengine6.message.
+# Build & send postoffice.email messages via bbsengine6.message.
 
-import logging
 import string
 import unicodedata
 from typing import List, Optional
 
+from bbsengine6 import io
 from bbsengine6.message import send as message_send
 
 from .postoffice_client import extract_preview
 
-logger = logging.getLogger(__name__)
-
-POSTOFFICE_NOTIFICATION_TYPE = "postoffice.email"
+POSTOFFICE_MESSAGE_TYPE = "postoffice.email"
 POSTOFFICE_SENDER_MONIKER = "postoffice"
 
 
-# Color-coded notification template.
+# Color-coded email-message template.
 #
 # Labels (lightgray) come from {var:labelcolor}. Values are split:
 #   - {var:recipientcolor} (cyan) reads as "an address" -> the email
@@ -34,11 +32,11 @@ POSTOFFICE_SENDER_MONIKER = "postoffice"
 # server-side pre-rendering here.
 #
 # The {sender}/{to}/{subject}/{preview} placeholders are resolved
-# server-side at notification-build time. The template is ``.format``
+# server-side at message-build time. The template is ``.format``
 # -ed via :class:`SafeFormatter`, which treats any field it does not
 # recognize (such as ``{var}``) as a literal run-through so the
 # color tokens survive the substitution.
-NOTIFICATION_TEMPLATE = (
+MESSAGE_TEMPLATE = (
     "{var:labelcolor}From: {var:recipientcolor}{sender}\n"
     "{var:labelcolor}To: {var:valuecolor}{to}\n"
     "{var:labelcolor}Subject: {var:valuecolor}{subject}\n"
@@ -50,7 +48,7 @@ NOTIFICATION_TEMPLATE = (
 class SafeFormatter(string.Formatter):
     """``str.format`` variant that leaves unknown fields untouched.
 
-    The notification template embeds BBS color tokens like
+    The message template embeds BBS color tokens like
     ``{var:labelcolor}`` alongside server-substituted fields like
     ``{sender}``. Python's default formatter raises ``KeyError`` for
     any name it doesn't know, which would force us to register every
@@ -120,11 +118,11 @@ def build_email_payload(
     *,
     to: Optional[str] = None,
 ) -> str:
-    """Turn an envelope into the human-readable body of a notification.
+    """Turn an envelope into the human-readable body of a message.
 
-    Uses :data:`NOTIFICATION_TEMPLATE`. :func:`_render_template`
+    Uses :data:`MESSAGE_TEMPLATE`. :func:`_render_template`
     resolves the ``{sender}`` / ``{subject}`` / ``{preview}`` / ``{to}``
-    placeholders before the notification is stored; the
+    placeholders before the message is stored; the
     ``{var:labelcolor}`` / ``{var:valuecolor}`` /
     ``{var:recipientcolor}`` tokens are left intact for the recipient's
     terminal to resolve.
@@ -139,7 +137,7 @@ def build_email_payload(
     """
     parsed = extract_preview(envelope_bytes)
     return _render_template(
-        NOTIFICATION_TEMPLATE,
+        MESSAGE_TEMPLATE,
         sender=_safe_terminal_field(parsed["sender"]),
         to=_safe_terminal_field(to or ""),
         subject=_safe_terminal_field(parsed["subject"]),
@@ -147,26 +145,26 @@ def build_email_payload(
     )
 
 
-def notify_new_messages(
+def send_postoffice_messages(
     envelopes: List[bytes],
     recipients: Optional[List[str]] = None,
     *,
     to: Optional[str] = None,
 ) -> int:
-    """Send one notification per envelope to ``recipients``.
+    """Send one BBS message per envelope to ``recipients``.
 
     Args:
         envelopes: List of raw RFC822 envelope byte strings, as
             returned by :func:`postoffice.services.postoffice_client.fetch_envelopes`.
         recipients: BBS monikers and/or ``@<group>`` strings that
-            should receive the notification. ``None`` or an empty list
-            means no notification; broadcasts must be configured
+            should receive the message. ``None`` or an empty list
+            means no message; broadcasts must be configured
             explicitly and authorized by the message policy.
-        to: Optional label for the ``To:`` line in the notification
+        to: Optional label for the ``To:`` line in the message
             body (e.g. the mailbox account that received the message).
 
     Returns:
-        Number of notifications successfully sent.
+        Number of messages successfully sent.
     """
     # Never infer a broadcast audience from absent configuration.
     if not recipients:
@@ -176,15 +174,18 @@ def notify_new_messages(
     for envelope in envelopes:
         try:
             message_id = message_send(
-                notification_type=POSTOFFICE_NOTIFICATION_TYPE,
+                message_type=POSTOFFICE_MESSAGE_TYPE,
                 recipients=recipients,
                 template=build_email_payload(envelope, to=to),
                 sender_moniker=POSTOFFICE_SENDER_MONIKER,
             )
             if not isinstance(message_id, int) or message_id <= 0:
-                logger.warning("notification.notify_new_messages: send returned no message id")
+                io.echo(
+                    "message.send_postoffice_messages: send returned no message id",
+                    level="warning",
+                )
                 continue
             sent += 1
         except Exception as e:
-            logger.error(f"notification.notify_new_messages: {e}")
+            io.echo(f"message.send_postoffice_messages: {e}", level="error")
     return sent

@@ -776,6 +776,18 @@ def startup_main(args, **kwargs) -> bool:
             conn.rollback()
             return False
 
+        io.echo("message type migration: ", end="")
+        if database.importsql(
+            args,
+            "message_routing_type_migration.sql",
+            conn=conn,
+            package="postoffice",
+        ) is False:
+            io.echo("fail", level="error")
+            conn.rollback()
+            return False
+        io.echo("ok", level="ok")
+
         io.echo("Cyrus SQL grants: ", end="")
         if not _apply_cyrus_sasl_grants(args, conn):
             io.echo("fail", level="error")

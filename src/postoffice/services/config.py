@@ -32,8 +32,8 @@ class MailboxConfig:
         self.cafile = cafile
         self.capath = capath
         # BBS monikers and/or "@<group>" strings that should receive a
-        # notification when new mail arrives. None and [] both mean no
-        # notification; broadcasts must be configured explicitly.
+        # BBS message when new mail arrives. None and [] both disable
+        # message delivery; broadcasts must be configured explicitly.
         self.recipients = recipients
 
 
@@ -45,7 +45,7 @@ def load_mailboxes(config: Optional[Dict[str, Any]] = None) -> List[MailboxConfi
             (each: host, username, password, mailbox?, use_ssl?,
             port?, recipients?, accept_self_signed?, starttls?, cafile?,
             capath?). ``recipients`` is
-            optional; when absent, notifications are disabled for the mailbox.
+            optional; when absent, message delivery is disabled for the mailbox.
             ``accept_self_signed`` defaults to ``False``; use ``cafile`` or
             ``capath`` to trust a private CA. ``starttls`` defaults to True
             when using port 143. If None, returns an empty list.

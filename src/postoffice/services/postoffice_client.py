@@ -6,19 +6,17 @@
 
 import imaplib
 import hashlib
-import logging
 import re
 from contextlib import contextmanager
 from email.parser import BytesParser
 from email.policy import default
 from typing import Any, Dict, List, Optional, Tuple
 
+from bbsengine6 import io
+
 from .. import imap_lib
 from .. import message_client
 from .config import MailboxConfig
-
-logger = logging.getLogger(__name__)
-
 
 def _claim_owner_token(moniker: str, secret: Optional[str]) -> str:
     flag = message_client.format_claim_flag(moniker, secret)
@@ -60,7 +58,7 @@ def _claim_lock(conn: Any, mailbox_name: str, uid: int, uidvalidity: Optional[in
                 cursor.execute("SELECT pg_advisory_unlock(hashtext(%s)::bigint)", (key,))
                 cursor.fetchone()
             except Exception as exc:
-                logger.error("Could not release IMAP claim advisory lock: %s", exc)
+                io.echo(f"Could not release IMAP claim advisory lock: {exc}", level="error")
         try:
             cursor.close()
         except Exception:
@@ -132,7 +130,7 @@ def fetch_envelopes(
     Returns a ``(envelopes, message_ids)`` tuple. ``message_ids`` lists
     the IMAP identifiers that correspond to each envelope (in the same
     order, by position) so the caller can mark them ``\\Seen`` after a
-    successful notification. ``message_ids[i]`` corresponds to
+    successful message send. ``message_ids[i]`` corresponds to
     ``envelopes[i]``; either list is empty if the mailbox had no UNSEEN
     messages (or the SEARCH returned an empty set).
 
@@ -243,7 +241,10 @@ def claim_message(
         owner_token = _claim_owner_token(actor_moniker, secret)
 
         if getattr(args, "debug", False):
-            logger.debug("claim request: mailbox=%s uid=%s", mailbox_name, message_uid)
+            io.echo(
+                f"claim request: mailbox={mailbox_name} uid={message_uid}",
+                level="debug",
+            )
 
         if imap_conn:
             if db_conn is None:
@@ -253,7 +254,7 @@ def claim_message(
             if not imap_lib.select_mailbox(
                 imap_conn, mailbox_name, readonly=False
             ):
-                logger.error("Could not select %s", mailbox_name)
+                io.echo(f"Could not select {mailbox_name}", level="error")
                 return False
             validity = imap_lib.get_uidvalidity(imap_conn)
             with _claim_lock(db_conn, mailbox_name, message_uid, validity):
@@ -290,11 +291,11 @@ def claim_message(
             pool=kwargs.get("pool"),
         )
         if not event_sent:
-            logger.warning("Cyrus claim saved but BBS notification failed")
+            io.echo("Cyrus claim saved but BBS message send failed", level="warning")
         return True if imap_conn else event_sent
 
     except Exception as e:
-        logger.exception("postoffice_client.claim_message failed: %s", e)
+        io.echo(f"postoffice_client.claim_message failed: {e}", level="error")
         return False
 
 
@@ -308,7 +309,7 @@ def unclaim_message(
     """
     Unclaim a message in a shared mailbox (remove claim flag).
 
-    Updates Cyrus and fires notification event.
+    Updates Cyrus and sends a BBS message event.
 
     Args:
         args: bbsengine6 args object
@@ -326,7 +327,10 @@ def unclaim_message(
         owner_token = _claim_owner_token(actor_moniker, secret)
 
         if getattr(args, "debug", False):
-            logger.debug("unclaim request: mailbox=%s uid=%s", mailbox_name, message_uid)
+            io.echo(
+                f"unclaim request: mailbox={mailbox_name} uid={message_uid}",
+                level="debug",
+            )
 
         # If IMAP connection provided, remove the flag
         if imap_conn:
@@ -337,7 +341,7 @@ def unclaim_message(
             if not imap_lib.select_mailbox(
                 imap_conn, mailbox_name, readonly=False
             ):
-                logger.error("Could not select %s", mailbox_name)
+                io.echo(f"Could not select {mailbox_name}", level="error")
                 return False
             validity = imap_lib.get_uidvalidity(imap_conn)
             with _claim_lock(db_conn, mailbox_name, message_uid, validity):
@@ -351,7 +355,7 @@ def unclaim_message(
             "actor_moniker": actor_moniker,
         }
 
-        # Fire notification event
+        # Send a BBS message event.
         event_sent = message_client.fire_event(
             args,
             mailbox_name,
@@ -362,11 +366,11 @@ def unclaim_message(
             pool=kwargs.get("pool"),
         )
         if not event_sent:
-            logger.warning("Cyrus unclaim saved but BBS notification failed")
+            io.echo("Cyrus unclaim saved but BBS message send failed", level="warning")
         return True if imap_conn else event_sent
 
     except Exception as e:
-        logger.exception("postoffice_client.unclaim_message failed: %s", e)
+        io.echo(f"postoffice_client.unclaim_message failed: {e}", level="error")
         return False
 
 
@@ -380,7 +384,7 @@ def fire_new_message_event(
     **kwargs,
 ) -> bool:
     """
-    Fire notification for newly arrived message.
+    Send a BBS message for a newly arrived mail message.
 
     Args:
         args: bbsengine6 args object
@@ -414,7 +418,7 @@ def fire_new_message_event(
         )
 
     except Exception as e:
-        logger.exception("postoffice_client.fire_new_message_event failed: %s", e)
+        io.echo(f"postoffice_client.fire_new_message_event failed: {e}", level="error")
         return False
 
 
@@ -428,7 +432,7 @@ def fire_flag_changed_event(
     **kwargs,
 ) -> bool:
     """
-    Fire notification for flag change on message.
+    Send a BBS message for a flag change on a mail message.
 
     Args:
         args: bbsengine6 args object
@@ -461,7 +465,7 @@ def fire_flag_changed_event(
         )
 
     except Exception as e:
-        logger.exception("postoffice_client.fire_flag_changed_event failed: %s", e)
+        io.echo(f"postoffice_client.fire_flag_changed_event failed: {e}", level="error")
         return False
 
 
@@ -469,7 +473,7 @@ def fire_message_deleted_event(
     args, mailbox_name: str, message_uid: int, **kwargs
 ) -> bool:
     """
-    Fire notification for message deletion/expunge.
+    Send a BBS message for message deletion/expunge.
 
     Args:
         args: bbsengine6 args object
@@ -497,5 +501,5 @@ def fire_message_deleted_event(
         )
 
     except Exception as e:
-        logger.exception("postoffice_client.fire_message_deleted_event failed: %s", e)
+        io.echo(f"postoffice_client.fire_message_deleted_event failed: {e}", level="error")
         return False

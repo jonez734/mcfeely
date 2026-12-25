@@ -2,13 +2,12 @@
 # On-demand mail check: count UNSEEN across all configured mailboxes.
 
 import asyncio
-import logging
 from typing import Any, Dict, List, Optional
+
+from bbsengine6 import io
 
 from .config import MailboxConfig, load_mailboxes
 from . import postoffice_client as svc_imap
-
-logger = logging.getLogger(__name__)
 
 
 async def check_mail(
@@ -44,7 +43,7 @@ async def check_mail(
             result["total_unread"] += count
         except Exception as e:
             result["errors"].append(f"{mb.host}: {e}")
-            logger.error(f"check_mail[{mb.host}]: {e}")
+            io.echo(f"check_mail[{mb.host}]: {e}", level="error")
     result["success"] = result["mailboxes_checked"] > 0 and not result["errors"]
     if not mailboxes:
         result["errors"].append("No IMAP mailboxes are configured")

@@ -397,8 +397,8 @@ class TestGetRoutingRules(unittest.TestCase):
 
             self.assertEqual(len(result), 0)
 
-    def test_get_routing_rules_auto_notification_type(self):
-        """Auto-generate notification_type if None in DB."""
+    def test_get_routing_rules_auto_message_type(self):
+        """Auto-generate message_type if None in DB."""
         args = Mock(debug=False)
         conn = Mock()
 
@@ -407,7 +407,7 @@ class TestGetRoutingRules(unittest.TestCase):
             None,
             "ROUTINE",
             "engine",
-        )  # notification_type is None
+        )  # message_type is None
 
         with patch("postoffice.message_client.database") as mock_db:
             cursor = MagicMock()
@@ -419,7 +419,7 @@ class TestGetRoutingRules(unittest.TestCase):
                 args, "shared/support", "message-claimed", conn=conn
             )
 
-            self.assertEqual(result[0]["notification_type"], "mcfeely-message-claimed")
+            self.assertEqual(result[0]["message_type"], "mcfeely-message-claimed")
 
     def test_get_routing_rules_pattern_actor_moniker_exact(self):
         """Match rule with exact actor_moniker."""
@@ -496,7 +496,7 @@ class TestFireEvent(unittest.TestCase):
             mock_rules.return_value = [
                 {
                     "recipient_moniker": "bob",
-                    "notification_type": "mcfeely-message-claimed",
+                    "message_type": "mcfeely-message-claimed",
                     "urgency": "IMPORTANT",
                     "delivery_method": "engine",
                 }
@@ -515,7 +515,7 @@ class TestFireEvent(unittest.TestCase):
             self.assertTrue(result)
             mock_send.assert_called_once()
             kwargs = mock_send.call_args.kwargs
-            self.assertEqual(kwargs["notification_type"], "mcfeely-message-claimed")
+            self.assertEqual(kwargs["message_type"], "mcfeely-message-claimed")
             self.assertEqual(kwargs["recipients"], ["bob"])
             self.assertEqual(kwargs["sender_moniker"], "alice")
             self.assertEqual(kwargs["urgency"], "IMPORTANT")
@@ -576,8 +576,8 @@ class TestFireEvent(unittest.TestCase):
         ):
             mock_enabled.return_value = True
             mock_rules.return_value = [
-                {"recipient_moniker": "alice", "notification_type": "mcfeely-msg", "urgency": "IMPORTANT", "delivery_method": "engine"},
-                {"recipient_moniker": "bob", "notification_type": "mcfeely-msg", "urgency": "ROUTINE", "delivery_method": "engine"},
+                {"recipient_moniker": "alice", "message_type": "mcfeely-msg", "urgency": "IMPORTANT", "delivery_method": "engine"},
+                {"recipient_moniker": "bob", "message_type": "mcfeely-msg", "urgency": "ROUTINE", "delivery_method": "engine"},
             ]
             mock_render.return_value = "test message"
 
@@ -689,8 +689,8 @@ class TestEventRoutingPatternMatching(unittest.TestCase):
             self.assertIn("alice%", params)
 
 
-class TestNotificationConfigQueries(unittest.TestCase):
-    """Tests for notification config query structure."""
+class TestMessageConfigQueries(unittest.TestCase):
+    """Tests for message-routing config query structure."""
 
     def test_config_query_structure(self):
         """Test that config query uses mailbox_name."""

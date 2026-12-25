@@ -40,7 +40,11 @@ class TestPostofficeMainRunsStartupGuard(unittest.TestCase):
              patch("postoffice.auth.authenticate", return_value="jam"), \
              patch.object(postoffice_main.database, "context_pool", return_value=nullcontext(object())), \
              patch.object(postoffice_main, "check_sysop_flag", return_value=False), \
-             patch.object(postoffice_main, "handle_menu", return_value=True) as mock_handler:
+             patch.dict(
+                 postoffice_main.COMMAND_REGISTRY,
+                 {"menu": postoffice_main.CommandSpec(MagicMock(return_value=True), "test menu", bed_auth=True)},
+             ) as registry:
+            mock_handler = registry["menu"].handler
             parsed = _make_parsed_args(command="menu")
             postoffice_main.main(parsed)
 
@@ -61,8 +65,12 @@ class TestPostofficeMainRunsStartupGuard(unittest.TestCase):
             "bbsengine6.module.run", return_value=False
         ) as mock_run, \
              patch("postoffice.auth.authenticate", return_value="jam"), \
-             patch.object(postoffice_main, "handle_menu", return_value=True) as mock_handler, \
+             patch.dict(
+                 postoffice_main.COMMAND_REGISTRY,
+                 {"menu": postoffice_main.CommandSpec(MagicMock(return_value=True), "test menu", bed_auth=True)},
+             ) as registry, \
              patch("postoffice.__main__.echo"):
+            mock_handler = registry["menu"].handler
             parsed = _make_parsed_args(command="menu")
             result = postoffice_main.main(parsed)
 

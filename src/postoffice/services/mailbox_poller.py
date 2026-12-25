@@ -1,16 +1,15 @@
 # postoffice/services/mailbox_poller.py
 # Background poller: runs an asyncio task that periodically checks each
-# configured mailbox for new mail and fires notifications.
+# configured mailbox for new mail and sends BBS messages.
 
 import asyncio
-import logging
 from typing import Any, Dict, List, Optional
+
+from bbsengine6 import io
 
 from .config import MailboxConfig, load_mailboxes
 from . import postoffice_client as svc_imap
 from . import message
-
-logger = logging.getLogger(__name__)
 
 
 class MailboxPoller:
@@ -39,22 +38,26 @@ class MailboxPoller:
     def start(self) -> bool:
         """Start polling in the active event loop; return whether it started."""
         if not self._enabled:
-            logger.info("MailboxPoller: disabled, not starting")
+            io.echo("MailboxPoller: disabled, not starting", level="info")
             return False
         if self._running:
-            logger.warning("MailboxPoller: already running")
+            io.echo("MailboxPoller: already running", level="warning")
             return True
 
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
-            logger.error("MailboxPoller.start: requires a running asyncio event loop")
+            io.echo(
+                "MailboxPoller.start: requires a running asyncio event loop",
+                level="error",
+            )
             return False
         self._running = True
         self._task = loop.create_task(self._poll_loop())
-        logger.info(
+        io.echo(
             f"MailboxPoller: started (interval={self._poll_interval}s, "
-            f"mailboxes={len(self._mailboxes)})"
+            f"mailboxes={len(self._mailboxes)})",
+            level="info",
         )
         return True
 
@@ -66,7 +69,7 @@ class MailboxPoller:
         if self._task is not None:
             self._task.cancel()
             self._task = None
-        logger.info("MailboxPoller: stopped")
+        io.echo("MailboxPoller: stopped", level="info")
 
     async def _poll_loop(self) -> None:
         """Main loop: poll all mailboxes, then sleep."""
@@ -76,7 +79,7 @@ class MailboxPoller:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error(f"MailboxPoller._poll_loop: {e}")
+                io.echo(f"MailboxPoller._poll_loop: {e}", level="error")
             try:
                 await asyncio.sleep(self._poll_interval)
             except asyncio.CancelledError:
@@ -88,39 +91,43 @@ class MailboxPoller:
             try:
                 await self._check_mailbox(mb)
             except Exception as e:
-                logger.error(f"MailboxPoller._poll_all_mailboxes[{mb.host}]: {e}")
+                io.echo(
+                    f"MailboxPoller._poll_all_mailboxes[{mb.host}]: {e}",
+                    level="error",
+                )
 
     async def _check_mailbox(self, mb: MailboxConfig) -> None:
-        """Check a single mailbox: connect, fetch envelopes, notify."""
+        """Check a single mailbox: connect, fetch envelopes, send messages."""
         try:
             await asyncio.get_event_loop().run_in_executor(
                 None, self._check_mailbox_sync, mb
             )
         except Exception as e:
-            logger.error(f"MailboxPoller._check_mailbox[{mb.host}]: {e}")
+            io.echo(f"MailboxPoller._check_mailbox[{mb.host}]: {e}", level="error")
 
     def _check_mailbox_sync(self, mb: MailboxConfig) -> None:
         """Synchronous IMAP check (runs in executor)."""
         conn = None
         try:
             if not mb.recipients:
-                logger.debug("MailboxPoller: notifications disabled for %s", mb.mailbox)
+                io.echo(
+                    f"MailboxPoller: message delivery disabled for {mb.mailbox}",
+                    level="debug",
+                )
                 return
             conn = svc_imap.connect(mb, readonly=False)
             envelopes, message_ids = svc_imap.fetch_envelopes(conn, limit=5)
             if envelopes:
-                sent = message.notify_new_messages(
+                sent = message.send_postoffice_messages(
                     envelopes,
                     recipients=mb.recipients,
                     to=f"{mb.username}@{mb.host}/{mb.mailbox}",
                 )
                 if sent != len(envelopes):
-                    logger.warning(
-                        "MailboxPoller: only %d/%d notifications persisted for %s; "
-                        "leaving messages unseen for retry",
-                        sent,
-                        len(envelopes),
-                        mb.mailbox,
+                    io.echo(
+                        f"MailboxPoller: only {sent}/{len(envelopes)} messages "
+                        f"persisted for {mb.mailbox}; leaving messages unseen for retry",
+                        level="warning",
                     )
                     return
                 for msg_id in message_ids:
@@ -133,19 +140,20 @@ class MailboxPoller:
                             "STORE", msg_id, "+FLAGS.SILENT", "(\\Seen)"
                         )
                         if status != "OK":
-                            logger.warning(
-                                "MailboxPoller: could not acknowledge UID %s: %r",
-                                msg_id,
-                                response,
+                            io.echo(
+                                f"MailboxPoller: could not acknowledge UID {msg_id}: {response!r}",
+                                level="warning",
                             )
                     except Exception as e:
-                        logger.warning(
-                            "MailboxPoller: could not acknowledge UID %r: %s",
-                            msg_id,
-                            e,
+                        io.echo(
+                            f"MailboxPoller: could not acknowledge UID {msg_id!r}: {e}",
+                            level="warning",
                         )
         except Exception as e:
-            logger.error(f"MailboxPoller._check_mailbox_sync[{mb.host}]: {e}")
+            io.echo(
+                f"MailboxPoller._check_mailbox_sync[{mb.host}]: {e}",
+                level="error",
+            )
         finally:
             if conn is not None:
                 try:
