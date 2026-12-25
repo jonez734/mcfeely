@@ -283,7 +283,7 @@ class IMAPMonitor:
                 )
                 state.messages[uid] = message_state
 
-            # Fire notification event
+            # Send a BBS message event.
             postoffice_client.fire_new_message_event(
                 self.args,
                 mailbox_name,

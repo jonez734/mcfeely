@@ -646,8 +646,8 @@ class TestExceptionHandling(unittest.TestCase):
             self.assertFalse(result)
 
 
-class TestDebugLogging(unittest.TestCase):
-    """Tests for debug logging in postoffice_client functions."""
+class TestDebugOutput(unittest.TestCase):
+    """Tests for level-tagged debug output in postoffice_client functions."""
 
     def setUp(self):
         self.args = Mock()
@@ -667,7 +667,7 @@ class TestDebugLogging(unittest.TestCase):
         mock_conn = MagicMock()
 
         _prepare_claim_imap(mock_imap, 123, "alice")
-        with patch.object(postoffice_client.logger, "debug") as mock_debug:
+        with patch("postoffice.services.postoffice_client.io.echo") as mock_echo:
             postoffice_client.claim_message(
                 self.args,
                 mailbox_name="shared/support",
@@ -677,7 +677,12 @@ class TestDebugLogging(unittest.TestCase):
                 conn=mock_conn,
             )
 
-            mock_debug.assert_called_once()
+            self.assertTrue(
+                any(
+                    call.kwargs.get("level") == "debug"
+                    for call in mock_echo.call_args_list
+                )
+            )
 
     @patch("postoffice.message_client.fire_event")
     def test_unclaim_debug_output(self, mock_fire_event):
@@ -687,7 +692,7 @@ class TestDebugLogging(unittest.TestCase):
         mock_conn = MagicMock()
 
         _prepare_claim_imap(mock_imap, 123, "alice", unclaim=True)
-        with patch.object(postoffice_client.logger, "debug") as mock_debug:
+        with patch("postoffice.services.postoffice_client.io.echo") as mock_echo:
             postoffice_client.unclaim_message(
                 self.args,
                 mailbox_name="shared/support",
@@ -697,7 +702,12 @@ class TestDebugLogging(unittest.TestCase):
                 conn=mock_conn,
             )
 
-            mock_debug.assert_called_once()
+            self.assertTrue(
+                any(
+                    call.kwargs.get("level") == "debug"
+                    for call in mock_echo.call_args_list
+                )
+            )
 
 
 if __name__ == "__main__":

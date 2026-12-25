@@ -5,16 +5,16 @@
 import base64
 import email.policy
 import imaplib
-import logging
 import re
 import ssl
 from datetime import datetime, timezone
 from email.parser import BytesParser
 from typing import Optional, Dict, Set, Tuple, Any, Iterable
 
+from bbsengine6 import io
+
 _IMAP_ERROR = imaplib.IMAP4.error
 _insecure_warned = False
-logger = logging.getLogger(__name__)
 
 
 def _warn_insecure_once(host: str) -> None:
@@ -23,10 +23,11 @@ def _warn_insecure_once(host: str) -> None:
     if _insecure_warned:
         return
     _insecure_warned = True
-    logger.warning(
+    io.echo(
         f"WARNING: TLS certificate verification is disabled for IMAP "
         f"connections to {host} (accept_self_signed=true). This is "
         f"vulnerable to MITM attacks and should be turned off in production.",
+        level="warning",
     )
 
 
@@ -163,7 +164,10 @@ def get_imap_credentials(
                 }
         except Exception as e:
             if getattr(args, "debug", False):
-                logger.debug("imap_lib.get_imap_credentials: password lookup failed: %s", e)
+                io.echo(
+                    f"imap_lib.get_imap_credentials: password lookup failed: {e}",
+                    level="debug",
+                )
 
         return None
 
@@ -227,7 +231,10 @@ def connect_cyrus(
             )
 
         if not creds:
-            logger.error("imap_lib.connect_cyrus: Missing IMAP credentials (host/user/pass)")
+            io.echo(
+                "imap_lib.connect_cyrus: Missing IMAP credentials (host/user/pass)",
+                level="error",
+            )
             return None
 
         host = creds["host"]
@@ -259,12 +266,12 @@ def connect_cyrus(
             else False
         )
         if debug:
-            logger.debug("imap_lib.connect_cyrus: Connected to %s:%s", host, port)
+            io.echo(f"imap_lib.connect_cyrus: Connected to {host}:{port}", level="debug")
 
         return imap
 
     except _IMAP_ERROR as e:
-        logger.error("imap_lib.connect_cyrus: IMAP login failed: %s", e)
+        io.echo(f"imap_lib.connect_cyrus: IMAP login failed: {e}", level="error")
         try:
             if "imap" in locals():
                 if imap is not None:
@@ -273,7 +280,7 @@ def connect_cyrus(
             pass
         return None
     except Exception as e:
-        logger.error("imap_lib.connect_cyrus: Connection failed: %s", e)
+        io.echo(f"imap_lib.connect_cyrus: Connection failed: {e}", level="error")
         try:
             if "imap" in locals():
                 if imap is not None:
@@ -307,11 +314,14 @@ def select_mailbox(
         )
         status, response = imap.select(quoted_mailbox, readonly=readonly)
         if status != "OK":
-            logger.error("imap_lib.select_mailbox: Failed to select %s: %r", mailbox_name, response)
+            io.echo(
+                f"imap_lib.select_mailbox: Failed to select {mailbox_name}: {response!r}",
+                level="error",
+            )
             return False
         return True
     except Exception as e:
-        logger.error("imap_lib.select_mailbox[%s]: %s", mailbox_name, e)
+        io.echo(f"imap_lib.select_mailbox[{mailbox_name}]: {e}", level="error")
         return False
 
 
@@ -328,7 +338,7 @@ def get_all_uids(imap: imaplib.IMAP4) -> Set[int]:
     try:
         return search_uids(imap, "ALL")
     except Exception as e:
-        logger.error("imap_lib.get_all_uids: %s", e)
+        io.echo(f"imap_lib.get_all_uids: {e}", level="error")
         return set()
 
 
@@ -478,7 +488,7 @@ def get_message_flags(imap: imaplib.IMAP4, uid: int) -> Set[str]:
     try:
         return _read_flags(imap, uid)
     except Exception as e:
-        logger.error("imap_lib.get_message_flags[%s]: %s", uid, e)
+        io.echo(f"imap_lib.get_message_flags[{uid}]: {e}", level="error")
         return set()
 
 
@@ -504,7 +514,10 @@ def delete_message_by_uid(imap: imaplib.IMAP4, uid: int) -> tuple[bool, bool]:
         return True, False
     status, data = imap.uid("EXPUNGE", uid_text)
     if status != "OK":
-        logger.warning("UID %s marked deleted but UID EXPUNGE failed: %r", uid_value, data)
+        io.echo(
+            f"UID {uid_value} marked deleted but UID EXPUNGE failed: {data!r}",
+            level="warning",
+        )
         return True, False
     return True, True
 
@@ -550,7 +563,7 @@ def get_message_headers(
         }
 
     except Exception as e:
-        logger.error("imap_lib.get_message_headers[%s]: %s", uid, e)
+        io.echo(f"imap_lib.get_message_headers[{uid}]: {e}", level="error")
         return {}
 
 
@@ -568,7 +581,7 @@ def get_message_source(
             return None
         return _fetch_literal(data)
     except Exception as e:
-        logger.error("imap_lib.get_message_source[%s]: %s", uid, e)
+        io.echo(f"imap_lib.get_message_source[{uid}]: {e}", level="error")
         return None
 
 

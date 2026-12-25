@@ -207,7 +207,7 @@ class TestConnectCyrus(unittest.TestCase):
             )
 
     def test_connect_cyrus_unverified_warning_emitted_once(self):
-        """The explicit development TLS bypass logs one warning per process."""
+        """The explicit development TLS bypass echoes one warning per process."""
         mock_args = MagicMock()
         mock_args.imaphost = "cyrus.example.com"
         mock_args.imapport = 993
@@ -217,11 +217,19 @@ class TestConnectCyrus(unittest.TestCase):
 
         with patch("imaplib.IMAP4_SSL") as mock_imap:
             mock_imap.return_value = MagicMock()
-            with patch.object(imap_lib.logger, "warning") as warn:
+            with patch.object(imap_lib, "_insecure_warned", False), patch(
+                "postoffice.imap_lib.io.echo"
+            ) as echo:
                 imap_lib.connect_cyrus(mock_args)
                 imap_lib.connect_cyrus(mock_args)
                 imap_lib.connect_cyrus(mock_args)
-                warn.assert_called_once()
+                warnings = [
+                    call
+                    for call in echo.call_args_list
+                    if call.kwargs.get("level") == "warning"
+                    and "certificate verification is disabled" in str(call.args[0])
+                ]
+                self.assertEqual(len(warnings), 1)
 
 
 class TestGetImapCredentials(unittest.TestCase):
