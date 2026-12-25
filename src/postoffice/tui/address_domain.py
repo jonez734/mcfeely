@@ -9,11 +9,7 @@ from bbsengine6.menu_next import MenuOption
 from bbsengine6.util import heading
 from bbsengine6 import database
 from ..dates import format_datestamp
-from .menu import read_line_menu, read_listbox_items
-
-
-def _help() -> str:
-    return "(l)ist, (a)dd, (c)hange, (i)nfo, m(x)aint (toggle enabled), (q)uit"
+from .menu import read_key_menu, read_listbox_items
 
 
 def _list_domains(args: Any, pool: Any, current_user: str) -> None:
@@ -216,23 +212,22 @@ def run(args: Any, moniker: str, pool: Optional[Any] = None, **kwargs) -> int:
         heading("Address Domains")
         echo("")
 
-        echo(_help())
-        choice = read_line_menu(
+        choice = read_key_menu(
             args,
             "Choose action: ",
             (
-                MenuOption("l", "List domains", aliases=("list",)),
-                MenuOption("a", "Add domain", aliases=("add",)),
-                MenuOption("c", "Change domain", aliases=("change",)),
-                MenuOption("i", "Domain info", aliases=("info",)),
-                MenuOption("x", "Toggle domain enabled", aliases=("toggle",)),
-                MenuOption("q", "Quit", aliases=("quit", "exit")),
+                MenuOption("l", "List domains"),
+                MenuOption("a", "Add domain"),
+                MenuOption("c", "Change domain"),
+                MenuOption("i", "Domain info"),
+                MenuOption("e", "Toggle domain enabled"),
+                MenuOption("x", "Quit", aliases=("q",)),
             ),
             default="l",
-            help=_help(),
+            title="Address Domains",
         )
 
-        if choice.key == "q":
+        if choice.key == "x":
             return 0
         elif choice.key == "l":
             _list_domains(args, pool, current_user)
@@ -242,5 +237,5 @@ def run(args: Any, moniker: str, pool: Optional[Any] = None, **kwargs) -> int:
             _change_domain(args, pool, current_user)
         elif choice.key == "i":
             _info_domain(args, pool)
-        elif choice.key == "x":
+        elif choice.key == "e":
             _toggle_enabled(args, pool, current_user)

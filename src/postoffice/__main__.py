@@ -6,20 +6,21 @@
 import sys
 import argparse
 import configparser
+from dataclasses import dataclass
 import getpass
 import os
 import subprocess
 import termios
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from bbsengine6.io import echo
 from bbsengine6.io.echo import echo_traceback
-from bbsengine6.io.inputboolean import inputboolean
 from bbsengine6.io import inputstring
 from bbsengine6.menu_next import MenuOption
-from bbsengine6 import database, member, util
+from bbsengine6 import database, member, util, bottombar
 from . import startup
+from . import lib as postoffice_lib
 from .dates import format_datestamp
 from .config import (
     get_postoffice_database_name,
@@ -30,61 +31,29 @@ from .tui.message_interface import run as _message_interface_run
 from .tui.cyrus_admin import run as _cyrus_admin_run
 from .tui.projects import run as projects_run
 from .tui.address_manager import run as address_manager_run
-from .tui.menu import read_line_menu
-from bbsengine6 import message as _message_module
+from .tui.password_manager import PasswordManager
+from .tui.menu import read_key_menu
 
 
-def _notify_run(args, current_user):
-    """Read pending notifications for ``current_user`` via the unified
-    message system.
-
-    Replacement for the deleted ``bbsengine6.notify.tui.run``. The old
-    notify TUI showed the user's queued notifications; this stub does
-    the same against ``bbsengine6.message.get_queue``, with no
-    interactive navigation (the bottombar / F2 viewer in getch.py is the
-    canonical interactive viewer). Used by the postoffice main menu's
-    "(n)otifications" choice and the ``notify`` CLI subcommand.
-    """
-    from bbsengine6.io.echo import echo, echo_traceback
-    from bbsengine6.io.inputstring import inputstring
-
-    if not _message_module.is_enabled():
-        echo("Messages unavailable.", level="warn")
-        return 0
-
-    try:
-        pending = _message_module.get_queue(current_user)
-    except Exception as e:
-        echo_traceback("postoffice.__main__._notify_run.get_queue:")
-        echo(f"Error loading notifications: {e}", level="error")
+def handle_messages(args, current_user=None):
+    """Open bbsengine6's shared inbox through Postoffice's module dispatcher."""
+    moniker = current_user or getattr(args, "_session_moniker", None) or getattr(
+        args, "loginid", None
+    )
+    if not moniker or not getattr(args, "_bed_token", None):
+        echo("Trouble inbox requires an authenticated Bed session", level="error")
         return 1
-
-    if not pending:
-        echo("No pending messages.")
-        return 0
-
-    for n in pending:
-        urgency = n.get("urgency", "ROUTINE")
-        sender = n.get("sender_moniker", "system") or "system"
-        datestamp = n.get("datestamp")
-        when = format_datestamp(datestamp)
-        content = n.get("content", "")
-        msg_id = n.get("id")
-        echo(f"[{urgency:8}] {when}  from {sender}: {content}")
-        if msg_id is not None:
-            try:
-                _message_module.mark_read(msg_id, current_user)
-            except Exception as e:
-                echo_traceback("postoffice.__main__._notify_run.mark_read:")
-                echo(f"Failed to mark {msg_id} read: {e}", level="error")
-
-    echo("")
-    echo("Press RETURN to continue...")
-    try:
-        inputstring("")
-    except (EOFError, KeyboardInterrupt):
-        pass
-    return 0
+    args.loginid = str(moniker)
+    args._session_moniker = str(moniker)
+    args._session_is_sysop = bool(getattr(args, "issuperuser", False))
+    result = postoffice_lib.runmodule(
+        args,
+        "inbox",
+        package="bbsengine6.message",
+        moniker=str(moniker),
+        is_sysop=args._session_is_sysop,
+    )
+    return 0 if result is True else 1
 
 
 # ============================================================================
@@ -113,7 +82,7 @@ def init(args: Any, **kwargs) -> bool | None:
         return False
 
     if verbose:
-        echo("✓ postoffice module initialized", level="debug")
+        echo("✓ postoffice module initialized")
     return True
 
 
@@ -156,9 +125,7 @@ def check_sysop_flag(args: Any, moniker: str, pool: Any) -> bool:
             with database.cursor(conn) as cur:
                 cur.execute(
                     """
-                    SELECT value
-                    FROM engine.map_member_flag
-                    WHERE moniker = %s AND name = 'SYSOP'
+                    SELECT engine.member_is_sysop(%s::text) AS value
                     """,
                     (moniker,),
                 )
@@ -171,41 +138,8 @@ def check_sysop_flag(args: Any, moniker: str, pool: Any) -> bool:
 
 
 def help_postoffice(args: Any) -> str:
-    """
-    Get help text for postoffice module.
-
-    Args:
-        args: bbsengine6 args object (unused)
-
-    Returns:
-        Help text
-    """
-    return """
-Postoffice - Cyrus-compatible IMAP client and mailbox tools
-
-Commands:
-  menu                           Interactive menu (default)
-  tui                            Message interface
-  accounts                       Account management (admin only)
-  imap-check                     Check IMAP server connectivity
-  startup-check                  Check encryption key setup
-  startup-generate               Generate new encryption key
-  startup-install                Install key to /etc/postoffice/
-  startup-init                   Initialize password system
-  sasl-password                  Manage SASL passwords (set/get/delete/disable/enable/list/reset)
-
-Options:
-  --verbose, -v                  Show verbose output
-  --help                         Show this help
-
-Examples:
-  python -m postoffice                          (runs menu)
-  python -m postoffice imap-check
-  python -m postoffice imap-check --verbose
-  python -m postoffice tui
-  python -m postoffice accounts
-  python -m postoffice startup-check --verbose
-"""
+    """Build CLI help from the same registry used for command dispatch."""
+    return _command_help_text()
 
 
 def version_postoffice(args: Any) -> str:
@@ -445,8 +379,8 @@ def _get_sasl_password(args: argparse.Namespace, action: str) -> str | None:
 def handle_sasl_password(args: argparse.Namespace) -> int:
     """Handle sasl-password command for independent IMAP/SASL passwords."""
 
-    pool = None
     is_sysop = getattr(args, "issuperuser", False)
+    pool = None
     current_user = getattr(args, "loginid", None)
 
     if current_user is None:
@@ -609,6 +543,9 @@ def handle_startup_generate(args: argparse.Namespace) -> int:
 
 def handle_startup_install(args: argparse.Namespace) -> int:
     """Handle startup-install command."""
+    if not _confirm_key_install(args):
+        echo("Key installation cancelled", level="info")
+        return 1
     try:
         import subprocess
         import os
@@ -682,7 +619,7 @@ def handle_startup_init(args: argparse.Namespace) -> int:
 
 
 def handle_menu(args: argparse.Namespace) -> int:
-    """Handle main menu - let user choose what to do."""
+    """Handle the Postoffice key menu for Trouble, IMAP mail, and Office."""
     # Check if encryption key is available
     key = startup.get_encryption_key()
     if key is None:
@@ -691,6 +628,7 @@ def handle_menu(args: argparse.Namespace) -> int:
             "Please run 'python -m postoffice startup-check' to diagnose", level="error"
         )
         return 1
+
 
     pool = None
     current_user = getattr(args, "loginid", None)
@@ -711,105 +649,53 @@ def handle_menu(args: argparse.Namespace) -> int:
     _apply_imap_settings(args)
     _apply_smtp_settings(args)
 
-    # Check if user has SYSOP flag
-    if pool is None:
-        pool = database.getpool(args)
-
-    is_bbsengine_sysop = check_sysop_flag(args, current_user, pool)
-
-    # If user is BBS engine sysop, ask if they want to admin postoffice
-    is_sysop = getattr(args, "issuperuser", False)
-    if getattr(args, "_postoffice_bed_authenticated", False):
-        # Preserve Postoffice's explicit admin-mode confirmation for a BBS SYSOP.
-        is_sysop = False
-    if is_bbsengine_sysop and not is_sysop:
-        try:
-            echo("")
-            echo(f"You have SYSOP access as {current_user}")
-            ch = inputboolean(
-                "Administer postoffice? [Y/N]: ",
-                default="Y",
-            )
-            if ch is True:
-                is_sysop = True
-        except termios.error:
-            is_sysop = False
+    # main() authenticates against Bed and fills this from the BBS member flag.
+    is_sysop = bool(getattr(args, "issuperuser", False))
+    args.issuperuser = is_sysop
+    args._session_moniker = current_user
+    args._session_is_sysop = is_sysop
 
     while True:
         util.heading("postoffice")
-
+        options = [
+            MenuOption("t", "Trouble"),
+            MenuOption("i", "IMAP Mail"),
+        ]
         if is_sysop:
-            helptext = "(t)ui messages, (n)otifications, (m)anage accounts, (a)dmin menu, e(x)it"
-            options = (
-                MenuOption("t", "Message interface", aliases=("tui", "messages")),
-                MenuOption("n", "Notifications", aliases=("notifications",)),
-                MenuOption("m", "Manage accounts", aliases=("accounts",)),
-                MenuOption("a", "Admin menu", aliases=("admin",)),
-                MenuOption("x", "Exit", aliases=("q", "quit", "exit")),
-            )
-        else:
-            helptext = "(t)ui messages, (n)otifications, e(x)it"
-            options = (
-                MenuOption("t", "Message interface", aliases=("tui", "messages")),
-                MenuOption("n", "Notifications", aliases=("notifications",)),
-                MenuOption("x", "Exit", aliases=("q", "quit", "exit")),
-            )
-
-        echo(helptext)
-        choice = read_line_menu(
+            options.append(MenuOption("o", "Office"))
+        options.append(MenuOption("x", "Exit", aliases=("q",)))
+        choice = read_key_menu(
             args,
-            "Choose action: ",
-            options,
-            default="t",
-            help=helptext,
+            "Postoffice> ",
+            tuple(options),
+            title="Postoffice",
         )
 
         if choice.key == "x":
             echo("Goodbye!")
             return 0
         elif choice.key == "t":
-            from bbsengine6 import screen
-
             try:
-                screen.init()
-            except termios.error:
-                echo_traceback("Terminal error during message interface")
-            try:
-                result = _message_interface_run(args, current_user, pool=pool)
+                result = handle_messages(args, current_user)
                 if result not in (0, 2):
                     return result
             except KeyboardInterrupt:
-                echo("{/all}*INTR*")
+                echo("*INTR*")
             except EOFError:
-                echo("{/all}*EOF*")
+                echo("*EOF*")
             except termios.error:
-                echo_traceback("Terminal error during message interface")
-            finally:
-                from bbsengine6.io import terminal
-
-                try:
-                    echo(
-                        f"{{savecursor}}{{curpos:{terminal.height()},0}}{{el}}{{reset}}{{restorecursor}}"
-                    )
-                except termios.error:
-                    pass
-        elif choice.key == "n":
-            from bbsengine6 import screen
-
+                echo_traceback("Terminal error during Trouble inbox")
+        elif choice.key == "i":
             try:
-                screen.init()
-            except termios.error:
-                echo_traceback("Terminal error during message interface")
-            try:
-                result = _notify_run(args, current_user)
-                if result != 0:
+                result = _message_interface_run(args, current_user)
+                if result not in (0, 2):
                     return result
             except KeyboardInterrupt:
-                echo("{/all}*INTR*")
+                echo("*INTR*")
             except EOFError:
-                echo("{/all}*EOF*")
+                echo("*EOF*")
             except termios.error:
-                echo_traceback("Terminal error during message interface")
+                echo_traceback("Terminal error during IMAP mail interface")
             finally:
                 from bbsengine6.io import terminal
 
@@ -819,32 +705,145 @@ def handle_menu(args: argparse.Namespace) -> int:
                     )
                 except termios.error:
                     pass
-        elif choice.key == "m":
-            from bbsengine6 import screen
+        elif choice.key == "o" and is_sysop:
+            result = handle_office(args, current_user)
+            if result not in (0, 2):
+                return result
 
-            try:
-                screen.init()
-            except termios.error:
-                pass
-            try:
-                result = _cyrus_admin_run(args, current_user, pool=pool)
-            except KeyboardInterrupt:
-                echo("{/all}*INTR*")
-            except EOFError:
-                echo("{/all}*EOF*")
-            except termios.error:
-                pass
-            finally:
-                from bbsengine6.io import terminal
 
-                try:
-                    echo(
-                        f"{{savecursor}}{{curpos:{terminal.height()},0}}{{el}}{{reset}}{{restorecursor}}"
-                    )
-                except termios.error:
-                    pass
-        elif choice.key == "a" and is_sysop:
-            echo("Admin features not yet implemented", level="error")
+def _confirm_key_install(args: argparse.Namespace) -> bool:
+    """Require a typed confirmation before creating or replacing the system key."""
+    system_key = Path("/etc/postoffice/password.key")
+    rotating = system_key.exists() or startup.get_encryption_key() is not None
+    expected = "ROTATE" if rotating else "INSTALL"
+    echo(
+        "Replacing the password key can make existing encrypted credentials unreadable."
+        if rotating
+        else "This installs the first system password key."
+    )
+    entered = inputstring(f"Type {expected} to continue: ", args=args)
+    return (entered or "").strip() == expected
+
+
+def _handle_office_key_setup(args: argparse.Namespace) -> int:
+    while True:
+        choice = read_key_menu(
+            args,
+            "Key setup> ",
+            (
+                MenuOption("c", "Check key setup"),
+                MenuOption("g", "Generate a key for manual installation"),
+                MenuOption("i", "Install/rotate system key"),
+                MenuOption("n", "Initialize password system"),
+                MenuOption("x", "Back", aliases=("q",)),
+            ),
+            title="Office · Key Setup",
+        )
+        if choice.key == "x":
+            return 0
+        if choice.key == "c":
+            handle_startup_check(args)
+        elif choice.key == "g":
+            handle_startup_generate(args)
+        elif choice.key == "i":
+            handle_startup_install(args)
+        elif choice.key == "n":
+            handle_startup_init(args)
+
+
+def _handle_office_sasl_passwords(args: argparse.Namespace, current_user: str) -> int:
+    actions = {
+        "s": "set",
+        "g": "get",
+        "d": "delete",
+        "f": "disable",
+        "e": "enable",
+        "l": "list",
+        "r": "reset",
+    }
+    while True:
+        choice = read_key_menu(
+            args,
+            "SASL passwords> ",
+            (
+                MenuOption("s", "Set password"),
+                MenuOption("g", "Show password status"),
+                MenuOption("d", "Delete password"),
+                MenuOption("f", "Disable password"),
+                MenuOption("e", "Enable password"),
+                MenuOption("l", "List password entries"),
+                MenuOption("r", "Reset password"),
+                MenuOption("x", "Back", aliases=("q",)),
+            ),
+            title="Office · SASL Passwords",
+        )
+        if choice.key == "x":
+            return 0
+        operation_args = argparse.Namespace(**vars(args))
+        operation_args.sasl_action = actions[choice.key]
+        if operation_args.sasl_action == "list":
+            operation_args.target_moniker = None
+        else:
+            target = inputstring(
+                f"Target moniker [{current_user}]: ", args=args
+            )
+            operation_args.target_moniker = (target or "").strip() or current_user
+        result = handle_sasl_password(operation_args)
+        if result not in (0, None):
+            echo("SASL action failed", level="error")
+
+
+def handle_office(args: argparse.Namespace, current_user: str | None = None) -> int:
+    """SYSOP-only submenu for Postoffice administration and setup."""
+    if not getattr(args, "issuperuser", False):
+        echo("Office is available to BBS SYSOPs only", level="error")
+        return 1
+    current_user = current_user or getattr(args, "loginid", None)
+    if not current_user:
+        echo("Error: Could not determine current Postoffice member", level="error")
+        return 1
+
+    while True:
+        choice = read_key_menu(
+            args,
+            "Office> ",
+            (
+                MenuOption("a", "Cyrus accounts/shared mailboxes"),
+                MenuOption("d", "Domains and addresses"),
+                MenuOption("p", "Project addresses"),
+                MenuOption("w", "Mailbox password manager"),
+                MenuOption("s", "SASL password administration"),
+                MenuOption("c", "Install Postoffice configuration"),
+                MenuOption("k", "Encryption key/password setup"),
+                MenuOption("b", "Install Postoffice database schema"),
+                MenuOption("v", "Check Postoffice startup"),
+                MenuOption("i", "Check IMAP connectivity"),
+                MenuOption("x", "Back", aliases=("q",)),
+            ),
+            title="Postoffice Office",
+        )
+        if choice.key == "x":
+            return 0
+        if choice.key == "a":
+            handle_accounts(args)
+        elif choice.key == "d":
+            handle_addresses(args)
+        elif choice.key == "p":
+            handle_projects(args)
+        elif choice.key == "w":
+            PasswordManager(args).run()
+        elif choice.key == "s":
+            _handle_office_sasl_passwords(args, current_user)
+        elif choice.key == "c":
+            handle_install_postoffice(args)
+        elif choice.key == "k":
+            _handle_office_key_setup(args)
+        elif choice.key == "b":
+            postoffice_lib.runmodule(args, "install")
+        elif choice.key == "v":
+            postoffice_lib.runmodule(args, "startup")
+        elif choice.key == "i":
+            handle_imap_check(args)
 
 
 def handle_tui(args: argparse.Namespace) -> int:
@@ -876,62 +875,8 @@ def handle_tui(args: argparse.Namespace) -> int:
     _apply_imap_settings(args)
     _apply_smtp_settings(args)
 
-    from bbsengine6 import screen
-
-    try:
-        screen.init()
-    except termios.error:
-        pass
-
     try:
         result = _message_interface_run(args, current_user, pool=pool)
-        return result
-    except KeyboardInterrupt:
-        echo("{/all}*INTR*")
-    except EOFError:
-        echo("{/all}*EOF*")
-    except termios.error:
-        pass
-    finally:
-        from bbsengine6.io import terminal
-
-        try:
-            echo(
-                f"{{savecursor}}{{curpos:{terminal.height()},0}}{{el}}{{reset}}{{restorecursor}}"
-            )
-        except termios.error:
-            pass
-    return 0
-
-
-def handle_notify(args: argparse.Namespace) -> int:
-    """Handle notify command for notification interface."""
-    pool = None
-    current_user = getattr(args, "loginid", None)
-
-    if current_user is None:
-        try:
-            pool = database.getpool(args)
-            current_user = member.getcurrentmoniker(args, pool=pool)
-        except Exception:
-            echo_traceback("Error getting current user")
-            return 1
-
-    if not isinstance(current_user, str) or not current_user:
-        echo("Error: Could not determine current Postoffice member", level="error")
-        return 1
-
-    args.loginid = current_user
-
-    from bbsengine6 import screen
-
-    try:
-        screen.init()
-    except termios.error:
-        pass
-
-    try:
-        result = _notify_run(args, current_user)
         return result
     except KeyboardInterrupt:
         echo("{/all}*INTR*")
@@ -962,10 +907,7 @@ def handle_accounts(args: argparse.Namespace) -> int:
         return 1
 
     pool = None
-    is_sysop = getattr(args, "issuperuser", False)
-    if getattr(args, "_postoffice_bed_authenticated", False):
-        # Preserve the explicit Postoffice admin-mode confirmation after Bed auth.
-        is_sysop = False
+    is_sysop = False
     current_user = getattr(args, "loginid", None)
 
     if current_user is None:
@@ -980,42 +922,18 @@ def handle_accounts(args: argparse.Namespace) -> int:
 
     args.loginid = current_user
 
-    # Check if user has SYSOP flag (for non-cli sysop mode)
+    # Admin access follows the BBS SYSOP flag directly; no separate mode prompt.
     if pool is None:
         pool = database.getpool(args)
 
-    is_bbsengine_sysop = check_sysop_flag(args, current_user, pool)
-
-    # If user is BBS engine sysop and not already in admin mode, ask
-    if is_bbsengine_sysop and not is_sysop:
-        try:
-            echo("")
-            echo(f"You have SYSOP access as {current_user}")
-            ch = inputboolean(
-                "Administer postoffice? [Y/N]: ",
-                default="Y",
-            )
-            if ch is True:
-                is_sysop = True
-            elif ch is False or ch is None:
-                # None means non-interactive or invalid input; False means "N"
-                # Both mean: don't admin this session
-                echo("Goodbye!")
-                return 0
-        except termios.error:
-            echo("Terminal not available for interactive prompt", level="error")
-            return 1
+    is_sysop = check_sysop_flag(args, current_user, pool)
+    args.issuperuser = is_sysop
 
     if not is_sysop:
         echo("Error: Only administrators can access account management", level="error")
         return 1
 
     from bbsengine6 import screen
-
-    try:
-        screen.init()
-    except Exception:
-        pass
 
     try:
         return _cyrus_admin_run(args, current_user, pool=pool)
@@ -1114,6 +1032,9 @@ def handle_install_postoffice(args: argparse.Namespace) -> int:
     Returns:
         0 on success, 1 on failure
     """
+    if not _confirm_key_install(args):
+        echo("Postoffice configuration installation cancelled", level="info")
+        return 1
     try:
         echo("")
         echo("╔════════════════════════════════════════════════════════════════╗")
@@ -1124,7 +1045,9 @@ def handle_install_postoffice(args: argparse.Namespace) -> int:
         # Prompt for installation directory
         echo("Enter the directory where config files should be installed:")
         echo("(default: /etc/postoffice)", level="debug")
-        install_dir = inputstring("Config directory: ", oldvalue="/etc/postoffice")
+        install_dir = util.inputfilename(
+            args, "Config directory: ", "/etc/postoffice"
+        )
 
         if not install_dir:
             install_dir = "/etc/postoffice"
@@ -1138,8 +1061,7 @@ def handle_install_postoffice(args: argparse.Namespace) -> int:
             )
             return 1
 
-        echo(f"Installing to: {install_dir}", level="debug")
-        echo("")
+        echo(f"{{labelcolor}}Installing to: {{valuecolor}}{install_dir}{{/all}}{{f6}}")
 
         # Step 1: Create directory
         echo("Step 1/5: Creating directory structure...")
@@ -1317,41 +1239,102 @@ def handle_install_postoffice(args: argparse.Namespace) -> int:
             )
 
         # Summary
+        util.heading("installation complete")
         echo("")
-        echo("╔════════════════════════════════════════════════════════════════╗")
-        echo("║                    Installation Complete                       ║")
-        echo("╚════════════════════════════════════════════════════════════════╝")
-        echo("")
-        echo("✓ Configuration files installed to:", level="info")
-        echo(f"  • {install_dir}/cyrus.conf", level="info")
-        echo(f"  • {install_dir}/imapd.conf", level="info")
-        echo(f"  • {install_dir}/imapd.annotations", level="info")
+        echo("✓ Configuration files installed to:")
+        echo(f"  • {install_dir}/cyrus.conf")
+        echo(f"  • {install_dir}/imapd.conf")
+        echo(f"  • {install_dir}/imapd.annotations")
         echo(
-            f"  • {install_dir}/password.key (if encryption key installed)",
-            level="info",
+            f"  • {install_dir}/password.key (if encryption key installed)"
         )
         echo("")
-        echo("Next steps:", level="info")
-        echo("  1. Review and customize the config files as needed", level="info")
+        echo("Next steps:" )
+        echo("  1. Review and customize the config files as needed" )
         echo(
-            "  2. Restart the IMAP daemon: sudo systemctl restart cyrus-imapd",
-            level="info",
+            f"{{labelcolor}}  2. Restart the IMAP daemon: {{valuecolor}}sudo systemctl restart cyrus-imapd{{/all}}"
         )
         echo(
-            "  3. Test connectivity: python -m postoffice imap-check --verbose",
-            level="info",
+            f"  {{labelcolor}}3. Test connectivity: {{valuecolor}}python -m postoffice imap-check --verbose{{/all}}"
         )
-        echo("")
+        echo()
 
         return 0
 
     except KeyboardInterrupt:
-        echo("", level="info")
-        echo("Installation cancelled by user", level="info")
+        echo("", )
+        echo("Installation cancelled by user")
         return 1
     except Exception as e:
-        echo(f"Error during installation: {e}", level="error")
+        echo_traceback(f"Error during installation: {e}", level="error")
         return 1
+
+
+@dataclass(frozen=True)
+class CommandSpec:
+    handler: Callable[[argparse.Namespace], Any]
+    description: str
+    bed_auth: bool = False
+    sysop_only: bool = False
+
+
+COMMAND_REGISTRY: dict[str, CommandSpec] = {
+    "menu": CommandSpec(handle_menu, "Interactive Postoffice menu", bed_auth=True),
+    "tui": CommandSpec(handle_tui, "IMAP mail interface", bed_auth=True),
+    "messages": CommandSpec(handle_messages, "Trouble inbox", bed_auth=True),
+    "office": CommandSpec(
+        handle_office, "Office admin/setup menu", bed_auth=True, sysop_only=True
+    ),
+    "accounts": CommandSpec(
+        handle_accounts, "Cyrus accounts/shared mailboxes", bed_auth=True, sysop_only=True
+    ),
+    "addresses": CommandSpec(
+        handle_addresses, "Domain and address administration", bed_auth=True, sysop_only=True
+    ),
+    "projects": CommandSpec(
+        handle_projects, "Project-address administration", bed_auth=True, sysop_only=True
+    ),
+    "sasl-password": CommandSpec(
+        handle_sasl_password, "Manage standalone Cyrus SASL passwords", bed_auth=True
+    ),
+    "imap-check": CommandSpec(handle_imap_check, "Check IMAP connectivity"),
+    "install-postoffice": CommandSpec(
+        handle_install_postoffice, "Install Cyrus/Postoffice config files"
+    ),
+    "startup-check": CommandSpec(handle_startup_check, "Check password-key setup"),
+    "startup-generate": CommandSpec(handle_startup_generate, "Generate a password key"),
+    "startup-install": CommandSpec(
+        handle_startup_install, "Install/rotate the system password key"
+    ),
+    "startup-init": CommandSpec(handle_startup_init, "Initialize the password system"),
+}
+
+
+def _command_help_text() -> str:
+    lines = [
+        "Postoffice - Cyrus-compatible IMAP client and mailbox tools",
+        "",
+        "Commands:",
+    ]
+    width = max((len(name) for name in COMMAND_REGISTRY), default=0)
+    for name, spec in COMMAND_REGISTRY.items():
+        suffix = " (SYSOP only)" if spec.sysop_only else ""
+        lines.append(f"  {name:<{width}}  {spec.description}{suffix}")
+    lines.extend(
+        (
+            "",
+            "Module flags:",
+            "  --install   Run the explicit database installer (PostgreSQL superuser required)",
+            "  --startup   Run the read-only startup verifier",
+            "",
+            "Examples:",
+            "  postoffice",
+            "  postoffice messages",
+            "  postoffice office",
+            "  postoffice imap-check",
+        )
+    )
+    return "\n".join(lines)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -1366,56 +1349,7 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="python -m postoffice",
         description="Postoffice Cyrus-compatible IMAP client",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Commands:
-  menu                               Interactive menu (default)
-  tui                                Message interface
-  notify                             Notification interface
-  accounts                           Account management (admin only)
-  addresses                          Address manager (domains + addresses)
-  sasl-password                      Manage SASL passwords (set/get/delete/disable/enable/list/reset)
-  imap-check                         Check IMAP server connectivity
-  install-postoffice                 Install config files to /etc/postoffice/
-  startup-check                      Check encryption key setup
-  startup-generate                   Generate new encryption key
-  startup-install                    Install key to /etc/postoffice/
-  startup-init                       Initialize password system
-
-Options:
-  --verbose                          Show verbose output
-  --install                          Superuser-gated schema install, then exit
-  --startup                          Read-only cyrus_sasl role check, then exit
-  --help, -h                         Show this help
-  --version                          Show version
-  --imaphost HOST                    IMAP server host (TUI and imap-check)
-  --imapport PORT                    IMAP server port (TUI and imap-check)
-  --imapmailbox NAME                 Start the TUI in this visible mailbox
-  --use-ssl / --no-use-ssl           Use implicit TLS (default: configured, otherwise enabled)
-  --starttls / --no-starttls         Require STARTTLS when implicit TLS is disabled
-  --cafile PATH                      PEM file of additional CA certificates to trust
-  --capath PATH                      Directory of additional CA certificates to trust
-  --smtp-host HOST                   SMTP relay used for replies
-  --smtp-port PORT                   SMTP relay port (default: 587)
-  --smtp-username USER               SMTP auth user (password comes from member outbound secret)
-  --smtp-use-ssl / --no-smtp-use-ssl  Use implicit TLS for SMTP
-  --smtp-starttls / --no-smtp-starttls Require STARTTLS for SMTP
-  --insecure                         Skip TLS cert verification for IMAP check (DEV ONLY)
-  --accept-self-signed / --no-accept-self-signed
-                                      Disable IMAP certificate verification (DEV ONLY). Default: disabled.
-
-Examples:
-  python -m postoffice                          (runs menu)
-  postoffice --install                          (install/verify Postoffice database schema)
-  postoffice --startup                          (verify cyrus_sasl role; read-only)
-  python -m postoffice imap-check
-  python -m postoffice imap-check --verbose
-  python -m postoffice imap-check --imaphost mail.example.com
-  python -m postoffice imap-check --cafile /etc/pki/cyrus-imapd/cyrus-imapd-ca.pem
-  python -m postoffice imap-check --insecure   # dev only: skip TLS verification
-  python -m postoffice tui
-  python -m postoffice accounts
-  python -m postoffice startup-check --verbose
-""",
+        epilog=_command_help_text(),
     )
 
     parser.add_argument(
@@ -1553,17 +1487,32 @@ Examples:
         help=argparse.SUPPRESS,
     )
 
-    root_config = load_postoffice_config()
+    root_config = load_postoffice_config(
+        config_file=os.environ.get("POSTOFFICE_CONFIG_FILE")
+    )
     defaults = {"databasename": get_postoffice_database_name(root_config)}
     database_config = root_config.get("database", {})
     for config_key, arg_key in (
         ("host", "databasehost"),
         ("port", "databaseport"),
-        ("user", "databaseuser"),
-        ("password", "databasepassword"),
     ):
         if config_key in database_config:
             defaults[arg_key] = database_config[config_key]
+    # Postoffice is an invoking-user CLI. Do not inherit Bed's daemon DB role
+    # or generic BBSENGINE6_DBUSER credentials. Use Postoffice-specific
+    # overrides, then the current OS login role; leave the password unset
+    # unless Postoffice has its own explicit credential.
+    databaseuser = (
+        os.environ.get("POSTOFFICE_DATABASEUSER")
+        or database_config.get("user")
+        or getpass.getuser()
+    )
+    defaults["databaseuser"] = databaseuser
+    databasepassword = (
+        os.environ.get("POSTOFFICE_DATABASEPASSWORD")
+        or database_config.get("password")
+    )
+    defaults["databasepassword"] = databasepassword
     database.buildargdatabasegroup(parser, defaults)
 
     from . import auth as postoffice_auth
@@ -1655,44 +1604,21 @@ def main(args: Any, **kwargs):
     if getattr(parsed, "startup", False):
         return bbsengine6_module.run(parsed, "startup", package="postoffice") is not False
 
-    # Route commands
-    command_map = {
-        "menu": handle_menu,
-        "tui": handle_tui,
-        "notify": handle_notify,
-        "accounts": handle_accounts,
-        "addresses": handle_addresses,
-        "projects": handle_projects,
-        "imap-check": handle_imap_check,
-        "install-postoffice": handle_install_postoffice,
-        "startup-check": handle_startup_check,
-        "startup-generate": handle_startup_generate,
-        "startup-install": handle_startup_install,
-        "startup-init": handle_startup_init,
-        "sasl-password": handle_sasl_password,
-    }
+    bottombar.init()
 
-    handler = command_map.get(parsed.command)
-    if not handler:
+    spec = COMMAND_REGISTRY.get(parsed.command)
+    if spec is None:
         echo(f"Unknown command: {parsed.command}", level="error")
         echo()
         echo(help_postoffice(parsed))
         return False
 
+    handler = spec.handler
     # Member-facing commands authenticate against Bed. A valid saved token is
     # reconnected; a missing/rejected token falls through to Bed's hidden
     # password prompt. Setup, startup, and IMAP diagnostics remain exempt.
-    bed_auth_commands = {
-        "menu",
-        "tui",
-        "notify",
-        "accounts",
-        "addresses",
-        "projects",
-        "sasl-password",
-    }
     authenticated_moniker = None
-    if parsed.command in bed_auth_commands:
+    if spec.bed_auth:
         from .auth import authenticate as authenticate_with_bed
 
         authenticated_moniker = authenticate_with_bed(parsed)
@@ -1720,6 +1646,10 @@ def main(args: Any, **kwargs):
             echo_traceback("Could not check Postoffice SYSOP flag")
             return False
         parsed._postoffice_bed_authenticated = True
+
+    if spec.sysop_only and not getattr(parsed, "issuperuser", False):
+        echo("Error: This Postoffice command is available to BBS SYSOPs only", level="error")
+        return False
 
     result = handler(parsed)
     if result is True or result is None or result == 0:

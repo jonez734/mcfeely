@@ -7,7 +7,7 @@ from bbsengine6.io import echo, inputboolean, inputstring
 from bbsengine6.menu_next import MenuOption
 from ..dates import format_datestamp
 from ..domain import PostofficeDomain
-from .menu import read_line_menu, read_listbox_items
+from .menu import read_key_menu, read_listbox_items
 from ..requests import (
     ClaimMessageRequest,
     DeleteMessageRequest,
@@ -43,16 +43,15 @@ class MessageInterface:
             echo("=== Postoffice ===", level="info")
             echo(f"User: {self.current_user}")
             echo("")
-            echo("Commands: list/messages, quit")
-            command = read_line_menu(
+            command = read_key_menu(
                 self.args,
                 "postoffice> ",
                 (
-                    MenuOption("l", "List messages", aliases=("list", "messages")),
-                    MenuOption("x", "Exit", aliases=("q", "quit", "exit")),
+                    MenuOption("l", "List IMAP mail"),
+                    MenuOption("x", "Exit", aliases=("q",)),
                 ),
                 default="l",
-                help="Commands: list (or l), quit (or x)",
+                title="IMAP Mail",
             )
             if command.key.lower() == "l":
                 self._list_messages()
@@ -199,20 +198,17 @@ class MessageInterface:
 
     def _message_actions(self, msg: Dict[str, Any]) -> None:
         """Offer reply, delete, claim, and back actions for the current UID."""
-        echo("Actions:", level="info")
-        echo("  reply (r), delete (d), claim/unclaim (c), back (b)")
-        echo("")
-        choice = read_line_menu(
+        choice = read_key_menu(
             self.args,
             "Message action: ",
             (
-                MenuOption("r", "Reply", aliases=("reply",)),
-                MenuOption("d", "Delete", aliases=("delete",)),
-                MenuOption("c", "Claim/unclaim", aliases=("claim", "unclaim")),
-                MenuOption("b", "Back", aliases=("back", "q", "x")),
+                MenuOption("r", "Reply"),
+                MenuOption("d", "Delete"),
+                MenuOption("c", "Claim/unclaim"),
+                MenuOption("b", "Back"),
             ),
             default="b",
-            help="Reply (r), delete (d), claim/unclaim (c), or back (b)",
+            title="IMAP Message Actions",
         )
         if choice.key == "r":
             self._reply_message(msg)

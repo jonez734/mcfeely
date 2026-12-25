@@ -6,7 +6,7 @@ from bbsengine6.io import echo, inputstring, inputboolean
 from bbsengine6.menu_next import MenuOption
 from bbsengine6.util import inputpassword
 from .. import member_password, shared_mailbox_password
-from .menu import read_line_menu
+from .menu import read_key_menu
 
 
 class PasswordManager:
@@ -33,37 +33,35 @@ class PasswordManager:
 
             try:
                 if self.is_sysop:
-                    self._show_sysop_menu()
                     options = (
-                        MenuOption("a", "Set personal password", aliases=("1a",)),
-                        MenuOption("b", "View personal password status", aliases=("1b",)),
-                        MenuOption("c", "Delete personal password", aliases=("1c",)),
-                        MenuOption("d", "Set shared mailbox password", aliases=("2a",)),
-                        MenuOption("e", "View shared mailbox passwords", aliases=("2b",)),
-                        MenuOption("f", "Delete shared mailbox password", aliases=("2c",)),
-                        MenuOption("x", "Quit", aliases=("q", "quit", "exit")),
+                        MenuOption("a", "Set personal password"),
+                        MenuOption("b", "View personal password status"),
+                        MenuOption("c", "Delete personal password"),
+                        MenuOption("d", "Set shared mailbox password"),
+                        MenuOption("e", "View shared mailbox passwords"),
+                        MenuOption("f", "Delete shared mailbox password"),
+                        MenuOption("x", "Quit", aliases=("q",)),
                     )
-                    help_text = "Type a-f for an action or x to quit; legacy aliases 1a-1c and 2a-2c also work"
+                    title = "Sysop Password Manager"
                 else:
-                    self._show_member_menu()
                     options = (
-                        MenuOption("a", "Set inbound password", aliases=("1a", "inbound")),
-                        MenuOption("b", "Set outbound password", aliases=("1b", "outbound")),
-                        MenuOption("c", "View personal password status", aliases=("1c", "status")),
-                        MenuOption("d", "Delete inbound password", aliases=("1d",)),
-                        MenuOption("e", "Delete outbound password", aliases=("1e",)),
-                        MenuOption("f", "Set shared mailbox password", aliases=("2a",)),
-                        MenuOption("g", "View shared mailbox passwords", aliases=("2b",)),
-                        MenuOption("h", "Delete shared mailbox password", aliases=("2c",)),
-                        MenuOption("x", "Quit", aliases=("q", "quit", "exit")),
+                        MenuOption("a", "Set inbound password"),
+                        MenuOption("b", "Set outbound password"),
+                        MenuOption("c", "View personal password status"),
+                        MenuOption("d", "Delete inbound password"),
+                        MenuOption("e", "Delete outbound password"),
+                        MenuOption("f", "Set shared mailbox password"),
+                        MenuOption("g", "View shared mailbox passwords"),
+                        MenuOption("h", "Delete shared mailbox password"),
+                        MenuOption("x", "Quit", aliases=("q",)),
                     )
-                    help_text = "Type a-h for an action or x to quit; legacy aliases 1a-1e and 2a-2c also work"
+                    title = "Password Manager"
 
-                choice = read_line_menu(
+                choice = read_key_menu(
                     self.args,
                     "Password manager> ",
                     options,
-                    help=help_text,
+                    title=title,
                 )
             except (EOFError, KeyboardInterrupt):
                 echo("", level="info")
@@ -75,36 +73,6 @@ class PasswordManager:
                 return 0
 
             self._handle_choice(choice.key)
-
-    def _show_member_menu(self) -> None:
-        """Show member password management menu."""
-        echo("Personal account passwords:")
-        echo("  a/1a. Set inbound password")
-        echo("  b/1b. Set outbound password")
-        echo("  c/1c. View password status")
-        echo("  d/1d. Delete inbound password")
-        echo("  e/1e. Delete outbound password")
-        echo("")
-        echo("Shared mailbox passwords:")
-        echo("  f/2a. Set password for a mailbox")
-        echo("  g/2b. View passwords for a mailbox")
-        echo("  h/2c. Delete password for a mailbox")
-        echo("  x/q. Quit")
-        echo("")
-
-    def _show_sysop_menu(self) -> None:
-        """Show sysop password management menu."""
-        echo("Personal account passwords:")
-        echo("  a/1a. Set password for any member")
-        echo("  b/1b. View password status for any member")
-        echo("  c/1c. Delete password for any member")
-        echo("")
-        echo("Shared mailbox passwords:")
-        echo("  d/2a. Set password for any member on any mailbox")
-        echo("  e/2b. View passwords for any member on any mailbox")
-        echo("  f/2c. Delete password for any member on any mailbox")
-        echo("  x/q. Quit")
-        echo("")
 
     def _handle_choice(self, choice: str) -> None:
         """Handle user menu choice."""
@@ -146,15 +114,15 @@ class PasswordManager:
 
     def _choose_password_type(self) -> str:
         echo("Password type: (i)nbound, (o)utbound")
-        choice = read_line_menu(
+        choice = read_key_menu(
             self.args,
             "Password type: ",
             (
-                MenuOption("i", "Inbound", aliases=("inbound",)),
-                MenuOption("o", "Outbound", aliases=("outbound",)),
+                MenuOption("i", "Inbound"),
+                MenuOption("o", "Outbound"),
             ),
             default="i",
-            help="Choose inbound (i) or outbound (o)",
+            title="Password Type",
         )
         return "inbound" if choice.key == "i" else "outbound"
 

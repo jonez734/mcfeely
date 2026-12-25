@@ -9,14 +9,10 @@ from bbsengine6.menu_next import MenuOption
 from bbsengine6.util import heading
 from bbsengine6 import database
 from ..dates import format_datestamp
-from .menu import read_line_menu
+from .menu import read_key_menu, read_line_menu
 
 
 DEFAULT_DOMAIN = "projects.zoidtechnologies.com"
-
-
-def _help() -> str:
-    return "(l)ist, (a)dd, (c)hange, (i)nfo, (e)nable, (d)isable, (h)help, (q)uit"
 
 
 def _show_help() -> None:
@@ -330,22 +326,22 @@ def run(args: Any, moniker: str, pool: Optional[Any] = None, **kwargs) -> int:
             echo(f"Domain: {DEFAULT_DOMAIN}")
             echo("")
 
-            echo(_help())
-            choice = read_line_menu(
+            choice = read_key_menu(
                 args,
                 "Choose action: ",
                 (
-                    MenuOption("l", "List addresses", aliases=("list",)),
-                    MenuOption("a", "Add address", aliases=("add",)),
-                    MenuOption("c", "Change address", aliases=("change",)),
-                    MenuOption("i", "Address info", aliases=("info",)),
-                    MenuOption("e", "Enable address", aliases=("enable",)),
-                    MenuOption("d", "Disable address", aliases=("disable",)),
-                    MenuOption("h", "Help", aliases=("help",)),
-                    MenuOption("x", "Quit", aliases=("q", "quit", "exit")),
+                    MenuOption("l", "List addresses"),
+                    MenuOption("a", "Add address"),
+                    MenuOption("c", "Change address"),
+                    MenuOption("i", "Address info"),
+                    MenuOption("e", "Enable address"),
+                    MenuOption("d", "Disable address"),
+                    MenuOption("h", "Help"),
+                    MenuOption("x", "Quit", aliases=("q",)),
                 ),
                 default="l",
-                help=_show_help,
+                title="Projects Address Manager",
+                help="Manage project-domain addresses and Postfix routing.",
             )
 
             if choice.key == "x":

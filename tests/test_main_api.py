@@ -142,8 +142,7 @@ class TestCheckSysopFlag(unittest.TestCase):
         params = call_args[0][1]
 
         # Verify query contains expected elements
-        self.assertIn("engine.map_member_flag", query)
-        self.assertIn("SYSOP", query)
+        self.assertIn("engine.member_is_sysop(%s::text)", query)
         self.assertEqual(params, ("jam",))
 
     @patch("postoffice.__main__.database.connect")
@@ -200,6 +199,25 @@ class TestModuleAPIFunctions(unittest.TestCase):
         result = postoffice_main.help_postoffice(self.args)
         self.assertIsInstance(result, str)
         self.assertIn("postoffice", result)
+        self.assertIn("PostgreSQL superuser required", result)
+
+    def test_startup_install_requires_typed_confirmation(self):
+        args = Namespace()
+        with patch.object(
+            postoffice_main, "_confirm_key_install", return_value=False
+        ) as confirm, patch("subprocess.run") as run:
+            self.assertEqual(postoffice_main.handle_startup_install(args), 1)
+        confirm.assert_called_once_with(args)
+        run.assert_not_called()
+
+    def test_config_install_requires_typed_confirmation(self):
+        args = Namespace()
+        with patch.object(
+            postoffice_main, "_confirm_key_install", return_value=False
+        ) as confirm, patch("subprocess.run") as run:
+            self.assertEqual(postoffice_main.handle_install_postoffice(args), 1)
+        confirm.assert_called_once_with(args)
+        run.assert_not_called()
 
     def test_version_postoffice_returns_string(self):
         """Test version returns non-empty string."""

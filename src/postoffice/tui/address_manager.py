@@ -11,7 +11,7 @@ from bbsengine6.util import heading
 from bbsengine6 import database
 
 from . import address_domain, address
-from .menu import read_line_menu, read_listbox_items
+from .menu import read_key_menu, read_listbox_items
 
 
 PGSQL_TEMPLATE = """# {domain_name} - Postfix PostgreSQL lookup
@@ -28,14 +28,6 @@ query = SELECT destination FROM mistermcfeely.address a
         JOIN mistermcfeely.address_domain d ON a.domain_id = d.id
         WHERE a.local_part = '%u' AND d.name = '{domain_name}' AND a.enabled = true AND d.enabled = true
 """
-
-
-def _help() -> str:
-    return "(d)omains, (a)ddresses, (s)ettings, (r)eload, (q)uit"
-
-
-def _settings_help() -> str:
-    return "(g)enerate postfix config, (p)ostfix config path, e(x)it"
 
 
 def _select_domain(args: Any, pool: Any) -> dict | None:
@@ -169,17 +161,16 @@ def _settings(args: Any, pool: Any, current_user: str) -> None:
     echo("")
     heading("Settings")
 
-    echo(_settings_help())
-    choice = read_line_menu(
+    choice = read_key_menu(
         args,
         "Choose action: ",
         (
-            MenuOption("g", "Generate Postfix config", aliases=("generate",)),
-            MenuOption("p", "Show Postfix config path", aliases=("path",)),
-            MenuOption("x", "Back", aliases=("back", "q", "quit", "exit")),
+            MenuOption("g", "Generate Postfix config"),
+            MenuOption("p", "Show Postfix config path"),
+            MenuOption("x", "Back", aliases=("q",)),
         ),
         default="g",
-        help=_settings_help(),
+        title="Address Manager Settings",
     )
 
     if choice.key == "g":
@@ -211,22 +202,21 @@ def run(args: Any, moniker: str, pool: Optional[Any] = None, **kwargs) -> int:
             echo("Manage email addresses for domains")
             echo("")
 
-            echo(_help())
-            choice = read_line_menu(
+            choice = read_key_menu(
                 args,
                 "Choose action: ",
                 (
-                    MenuOption("d", "Manage domains", aliases=("domains",)),
-                    MenuOption("a", "Manage addresses", aliases=("addresses",)),
-                    MenuOption("s", "Settings", aliases=("settings",)),
-                    MenuOption("r", "Reload Postfix", aliases=("reload",)),
-                    MenuOption("q", "Quit", aliases=("quit", "exit")),
+                    MenuOption("d", "Manage domains"),
+                    MenuOption("a", "Manage addresses"),
+                    MenuOption("s", "Settings"),
+                    MenuOption("r", "Reload Postfix"),
+                    MenuOption("x", "Quit", aliases=("q",)),
                 ),
                 default="d",
-                help=_help(),
+                title="Address Manager",
             )
 
-            if choice.key == "q":
+            if choice.key == "x":
                 echo("Goodbye!")
                 return 0
             elif choice.key == "d":

@@ -84,12 +84,14 @@ class TestMessageInterfaceNonAdmin(unittest.TestCase):
         self.assertEqual(request.mailbox_name, "shared/support")
         self.assertEqual(request.uid, 17)
 
-    def test_command_menu_uses_line_mode(self):
+    def test_command_menu_uses_key_mode(self):
         iface = MessageInterface(self.mock_args)
-        with patch("postoffice.tui.menu.read_menu", return_value=Choice("x")) as read_menu, \
+        with patch("postoffice.tui.message_interface.read_key_menu", return_value=Choice("x")) as read_menu, \
              patch("postoffice.tui.message_interface.echo"):
             self.assertEqual(iface.run(), 0)
-        self.assertEqual(read_menu.call_args.kwargs["mode"], "line")
+        options = read_menu.call_args.args[2]
+        self.assertEqual([option.letter for option in options], ["l", "x"])
+        self.assertEqual(options[-1].aliases, ("q",))
 
     def test_email_selection_uses_menu_next_listbox_mode(self):
         iface = MessageInterface(self.mock_args)
@@ -103,15 +105,14 @@ class TestMessageInterfaceNonAdmin(unittest.TestCase):
         self.assertEqual(selected, 123)
         self.assertEqual(read_menu.call_args.kwargs["mode"], "listbox")
 
-    def test_message_actions_use_line_menu_with_explicit_back(self):
+    def test_message_actions_use_key_menu_with_explicit_back(self):
         iface = MessageInterface(self.mock_args)
         with patch(
-            "postoffice.tui.menu.read_menu", return_value=Choice("b")
+            "postoffice.tui.message_interface.read_key_menu", return_value=Choice("b")
         ) as read_menu, patch("postoffice.tui.message_interface.echo"):
             iface._message_actions({"uid": 1, "claimed": False})
 
-        self.assertEqual(read_menu.call_args.kwargs["mode"], "line")
-        option_keys = [option.letter for option in read_menu.call_args.args[1]]
+        option_keys = [option.letter for option in read_menu.call_args.args[2]]
         self.assertEqual(option_keys, ["r", "d", "c", "b"])
 
     def test_reply_action_uses_typed_reply_request(self):

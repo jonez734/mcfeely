@@ -18,8 +18,28 @@ def get_package_data_path(filename: str) -> Path:
         return Path("/etc/bed") / filename
 
 
+def _merge_bed_defaults(base: Dict[str, Any], bed_config: Dict[str, Any]) -> Dict[str, Any]:
+    """Merge Bed defaults without inheriting Bed's database credentials.
+
+    Bed's ``database.user`` and ``database.password`` belong to the daemon.
+    Postoffice is an invoking-user CLI and should use the current OS/database
+    role unless its own configuration or environment explicitly overrides it.
+    """
+    bed_overlay = dict(bed_config)
+    database_config = bed_overlay.get("database")
+    if isinstance(database_config, dict):
+        safe_database_config = dict(database_config)
+        safe_database_config.pop("user", None)
+        safe_database_config.pop("password", None)
+        if safe_database_config:
+            bed_overlay["database"] = safe_database_config
+        else:
+            bed_overlay.pop("database", None)
+    return _merge_config(base, bed_overlay)
+
+
 def load_postoffice_defaults() -> Dict[str, Any]:
-    """Load Postoffice package defaults, then Bed's packaged defaults."""
+    """Load Postoffice defaults and safe Bed defaults, excluding Bed DB credentials."""
     config: Dict[str, Any] = {}
     try:
         resource = resources.files("postoffice").joinpath("postoffice.json")
@@ -31,7 +51,7 @@ def load_postoffice_defaults() -> Dict[str, Any]:
     bed_json_path = get_package_data_path("bed.json")
     if bed_json_path.exists():
         with open(bed_json_path) as f:
-            config = _merge_config(config, json.load(f))
+            config = _merge_bed_defaults(config, json.load(f))
     return config
 
 
@@ -303,7 +323,7 @@ def load_config(
             if path and Path(path).exists():
                 with open(path) as f:
                     file_config = json.load(f)
-                    config = _merge_config(config, file_config)
+                    config = _merge_bed_defaults(config, file_config)
                 break
     
     # Merge env config into postoffice section

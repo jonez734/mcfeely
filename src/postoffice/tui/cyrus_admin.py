@@ -9,7 +9,7 @@ from bbsengine6.util import inputpassword, heading
 from bbsengine6 import database
 from .. import member_password, shared_mailbox_password
 from ..dates import format_datestamp
-from .menu import read_line_menu, read_listbox_items
+from .menu import read_key_menu, read_listbox_items
 
 
 DEFAULT_EMAIL_DOMAIN = "local"
@@ -43,23 +43,18 @@ class CyrusAdmin:
             echo(f"Administrator: {self.current_user}")
             echo("")
 
-            menu_help = (
-                "(a)ccounts, (c)reate account, (s)hared mailboxes, "
-                "(m)anage mailbox, e(x)it"
-            )
-            echo(menu_help)
-            choice = read_line_menu(
+            choice = read_key_menu(
                 self.args,
                 "Choose action: ",
                 (
-                    MenuOption("a", "List accounts", aliases=("accounts", "list")),
-                    MenuOption("c", "Create account", aliases=("create",)),
-                    MenuOption("s", "List shared mailboxes", aliases=("shared",)),
-                    MenuOption("m", "Manage shared mailbox", aliases=("manage",)),
-                    MenuOption("x", "Exit", aliases=("q", "quit", "exit")),
+                    MenuOption("a", "List accounts"),
+                    MenuOption("c", "Create account"),
+                    MenuOption("s", "List shared mailboxes"),
+                    MenuOption("m", "Manage shared mailbox"),
+                    MenuOption("x", "Exit", aliases=("q",)),
                 ),
                 default="m",
-                help=menu_help,
+                title="Cyrus Account Management",
             )
 
             if choice.key == "x":
@@ -291,20 +286,18 @@ class CyrusAdmin:
         echo("")
 
         while True:
-            menu_help = "(v)iew members, (c)reate mailbox, (s)et password, (b)ack, e(x)it"
-            echo(menu_help)
-            choice = read_line_menu(
+            choice = read_key_menu(
                 self.args,
                 "Choose action: ",
                 (
-                    MenuOption("v", "View members", aliases=("view",)),
-                    MenuOption("c", "Create shared mailbox", aliases=("create",)),
-                    MenuOption("s", "Set password", aliases=("password",)),
-                    MenuOption("b", "Back", aliases=("back",)),
-                    MenuOption("x", "Exit submenu", aliases=("q", "quit", "exit")),
+                    MenuOption("v", "View members"),
+                    MenuOption("c", "Create shared mailbox"),
+                    MenuOption("s", "Set password"),
+                    MenuOption("b", "Back"),
+                    MenuOption("x", "Exit submenu", aliases=("q",)),
                 ),
                 default="v",
-                help=menu_help,
+                title=f"Shared Mailbox: {mailbox_name}",
             )
 
             if choice.key in {"x", "b"}:
@@ -403,17 +396,16 @@ class CyrusAdmin:
             return
 
         # Ask which password type(s)
-        echo("Set which password? (i)nbound, (o)utbound, (b)oth")
-        pwd_type = read_line_menu(
+        pwd_type = read_key_menu(
             self.args,
             "Set which password? ",
             (
-                MenuOption("i", "Inbound", aliases=("inbound",)),
-                MenuOption("o", "Outbound", aliases=("outbound",)),
-                MenuOption("b", "Both", aliases=("both",)),
+                MenuOption("i", "Inbound"),
+                MenuOption("o", "Outbound"),
+                MenuOption("b", "Both"),
             ),
             default="i",
-            help="(i)nbound, (o)utbound, (b)oth",
+            title="Password Type",
         ).key
 
         password_types = []

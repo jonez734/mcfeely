@@ -9,7 +9,7 @@ from postoffice.tui.address import run as address_run
 from postoffice.tui.address_domain import run as address_domain_run
 from postoffice.tui.cyrus_admin import CyrusAdmin
 from postoffice.tui import menu as tui_menu
-from postoffice.tui.menu import read_line_menu, read_listbox_items
+from postoffice.tui.menu import read_key_menu, read_line_menu, read_listbox_items
 from postoffice.tui.password_manager import PasswordManager
 from postoffice.tui.projects import run as projects_run
 
@@ -76,6 +76,56 @@ def test_line_menu_typed_help_aliases_show_help_then_resume():
 
     assert result == Choice("a")
     assert any("Action details" in str(call.args[0]) for call in menu_echo.call_args_list)
+
+
+def test_key_menu_builds_display_and_help_from_the_same_options():
+    args = SimpleNamespace(loginid="jam")
+    options = (
+        MenuOption("t", "Trouble", aliases=("trouble",)),
+        MenuOption("x", "Exit", aliases=("q", "quit")),
+    )
+    with patch("postoffice.tui.menu.echo") as menu_echo, patch(
+        "postoffice.tui.menu.read_menu", return_value=Choice("T")
+    ) as read_menu:
+        choice = read_key_menu(args, "Action: ", options, title="Postoffice")
+
+    assert choice == Choice("t")
+    assert read_menu.call_args.kwargs["mode"] == "key"
+    assert read_menu.call_args.kwargs["state"] is args
+    help_text = read_menu.call_args.kwargs["help"]
+    assert "Trouble" in help_text
+    assert "Exit" in help_text
+    assert "trouble" not in help_text
+    assert "q" in help_text
+    assert "quit" not in help_text
+    displayed = "\n".join(str(call.args[0]) for call in menu_echo.call_args_list)
+    assert "[T] Trouble" in displayed
+    assert "[X/Q] Exit" in displayed
+
+
+def test_key_menu_builds_display_and_help_from_the_same_options():
+    args = SimpleNamespace(loginid="jam")
+    options = (
+        MenuOption("t", "Trouble", aliases=("trouble",)),
+        MenuOption("x", "Exit", aliases=("q", "quit")),
+    )
+    with patch("postoffice.tui.menu.echo") as menu_echo, patch(
+        "postoffice.tui.menu.read_menu", return_value=Choice("T")
+    ) as read_menu:
+        choice = read_key_menu(args, "Action: ", options, title="Postoffice")
+
+    assert choice == Choice("t")
+    assert read_menu.call_args.kwargs["mode"] == "key"
+    assert read_menu.call_args.kwargs["state"] is args
+    help_text = read_menu.call_args.kwargs["help"]
+    assert "Trouble" in help_text
+    assert "Exit" in help_text
+    assert "trouble" not in help_text
+    assert "q" in help_text
+    assert "quit" not in help_text
+    displayed = "\n".join(str(call.args[0]) for call in menu_echo.call_args_list)
+    assert "[T] Trouble" in displayed
+    assert "[X/Q] Exit" in displayed
 
 
 def test_listbox_has_no_help_row_and_registers_help_keys_in_bottombar():
@@ -157,17 +207,16 @@ def test_read_listbox_items_rejects_invalid_page_size():
         read_listbox_items(SimpleNamespace(), "Rows", "Select: ", [("row", 1)], page_size=0)
 
 
-def test_password_manager_uses_menu_next_and_preserves_legacy_aliases():
+def test_password_manager_uses_key_mode_menu_options():
     args = SimpleNamespace(loginid="alice", issuperuser=False)
     manager = PasswordManager(args)
     with patch(
-        "postoffice.tui.password_manager.read_line_menu", return_value=Choice("x")
+        "postoffice.tui.password_manager.read_key_menu", return_value=Choice("x")
     ) as read_menu, patch("postoffice.tui.password_manager.echo"):
         assert manager.run() == 0
 
     options = read_menu.call_args.args[2]
-    inbound = next(option for option in options if option.letter == "a")
-    assert "1a" in inbound.aliases
+    assert [option.letter for option in options] == ["a", "b", "c", "d", "e", "f", "g", "h", "x"]
     assert read_menu.call_args.args[1] == "Password manager> "
 
 
@@ -180,7 +229,7 @@ def test_sysop_personal_password_action_selects_type_then_uses_masked_setter():
     set_password.assert_called_once_with("outbound")
 
 
-def test_main_menu_uses_line_mode_and_hides_sysop_entries_from_members():
+def test_main_menu_uses_key_mode_and_hides_office_from_members():
     args = SimpleNamespace(loginid="alice", issuperuser=False)
     with patch.object(postoffice_main.startup, "get_encryption_key", return_value="key"):
         with patch.object(postoffice_main.database, "getpool", return_value=object()):
@@ -190,16 +239,18 @@ def test_main_menu_uses_line_mode_and_hides_sysop_entries_from_members():
                         with patch.object(postoffice_main.util, "heading"):
                             with patch.object(
                                 postoffice_main,
-                                "read_line_menu",
+                                "read_key_menu",
                                 return_value=Choice("x"),
                             ) as read_menu:
                                 assert postoffice_main.handle_menu(args) == 0
 
     options = read_menu.call_args.args[2]
-    assert [option.letter for option in options] == ["t", "n", "x"]
+    assert [option.letter for option in options] == ["t", "i", "x"]
+    assert options[0].label == "Trouble"
+    assert [option.label for option in options] == ["Trouble", "IMAP Mail", "Exit"]
 
 
-def test_main_menu_exposes_sysop_routes_only_to_sysops():
+def test_main_menu_exposes_office_only_to_sysops_without_confirmation_prompt():
     args = SimpleNamespace(loginid="sysop", issuperuser=True)
     with patch.object(postoffice_main.startup, "get_encryption_key", return_value="key"):
         with patch.object(postoffice_main.database, "getpool", return_value=object()):
@@ -209,13 +260,14 @@ def test_main_menu_exposes_sysop_routes_only_to_sysops():
                         with patch.object(postoffice_main.util, "heading"):
                             with patch.object(
                                 postoffice_main,
-                                "read_line_menu",
+                                "read_key_menu",
                                 return_value=Choice("x"),
                             ) as read_menu:
                                 assert postoffice_main.handle_menu(args) == 0
 
     options = read_menu.call_args.args[2]
-    assert [option.letter for option in options] == ["t", "n", "m", "a", "x"]
+    assert [option.letter for option in options] == ["t", "i", "o", "x"]
+    assert not hasattr(postoffice_main, "inputboolean")
 
 
 def test_cyrus_admin_menu_uses_menu_next_and_keeps_default_action():
@@ -224,7 +276,7 @@ def test_cyrus_admin_menu_uses_menu_next_and_keeps_default_action():
         with patch("postoffice.tui.cyrus_admin.echo"):
             with patch("postoffice.tui.cyrus_admin.heading"):
                 with patch(
-                    "postoffice.tui.cyrus_admin.read_line_menu",
+                    "postoffice.tui.cyrus_admin.read_key_menu",
                     return_value=Choice("x"),
                 ) as read_menu:
                     assert CyrusAdmin(args).run() == 0
@@ -246,7 +298,7 @@ def test_projects_menu_uses_menu_next():
         with patch("postoffice.tui.projects.echo"):
             with patch("postoffice.tui.projects.heading"):
                 with patch(
-                    "postoffice.tui.projects.read_line_menu",
+                    "postoffice.tui.projects.read_key_menu",
                     return_value=Choice("x"),
                 ) as read_menu:
                     assert projects_run(args, "sysop") == 0
@@ -268,32 +320,30 @@ def test_address_and_domain_roots_use_line_menus():
     args = SimpleNamespace(loginid="alice")
     with patch("postoffice.tui.address.echo"), patch(
         "postoffice.tui.address.heading"
-    ), patch("postoffice.tui.address.read_line_menu", return_value=Choice("x")) as address_menu:
+    ), patch("postoffice.tui.address.read_key_menu", return_value=Choice("x")) as address_menu:
         assert address_run(args, "alice", pool=MagicMock(), domain_id=7, domain_name="example.org") == 0
 
     assert [option.letter for option in address_menu.call_args.args[2]][-1] == "x"
 
     with patch("postoffice.tui.address_domain.echo"), patch(
         "postoffice.tui.address_domain.heading"
-    ), patch("postoffice.tui.address_domain.read_line_menu", return_value=Choice("q")) as domain_menu:
+    ), patch("postoffice.tui.address_domain.read_key_menu", return_value=Choice("x")) as domain_menu:
         assert address_domain_run(args, "alice", pool=MagicMock()) == 0
 
     domain_options = domain_menu.call_args.args[2]
     assert any(option.letter == "x" for option in domain_options)
-    assert any(option.letter == "q" for option in domain_options)
+    assert any("q" in option.aliases for option in domain_options)
 
 
-def test_password_manager_sysop_menu_uses_menu_next_and_legacy_aliases():
+def test_password_manager_sysop_menu_uses_key_mode():
     args = SimpleNamespace(loginid="sysop", issuperuser=True)
     manager = PasswordManager(args)
     with patch("postoffice.tui.password_manager.echo"):
         with patch(
-            "postoffice.tui.password_manager.read_line_menu",
+            "postoffice.tui.password_manager.read_key_menu",
             return_value=Choice("x"),
         ) as read_menu:
             assert manager.run() == 0
 
     options = read_menu.call_args.args[2]
     assert [option.letter for option in options] == ["a", "b", "c", "d", "e", "f", "x"]
-    assert "1a" in options[0].aliases
-    assert "2a" in options[3].aliases

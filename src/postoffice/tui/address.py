@@ -10,14 +10,10 @@ from bbsengine6.menu_next import MenuOption
 from bbsengine6.util import heading
 from bbsengine6 import database
 from ..dates import format_datestamp
-from .menu import read_line_menu, read_listbox_items
+from .menu import read_key_menu, read_line_menu, read_listbox_items
 
 
 LOCAL_PART_PATTERN = re.compile(r"^[a-zA-Z0-9_\-\.]+$")
-
-
-def _help() -> str:
-    return "(l)ist, (a)dd, (c)hange, (e)nable/disable, (d)elete, (i)nfo, (q)uit"
 
 
 def _list_addresses(
@@ -425,21 +421,20 @@ def run(
         heading(f"Addresses: {domain_name}")
         echo("")
 
-        echo(_help())
-        choice = read_line_menu(
+        choice = read_key_menu(
             args,
             "Choose action: ",
             (
-                MenuOption("l", "List addresses", aliases=("list",)),
-                MenuOption("a", "Add address", aliases=("add",)),
-                MenuOption("c", "Change address", aliases=("change",)),
-                MenuOption("e", "Enable/disable address", aliases=("enable", "disable")),
-                MenuOption("d", "Delete address", aliases=("delete",)),
-                MenuOption("i", "Address info", aliases=("info",)),
-                MenuOption("x", "Quit", aliases=("q", "quit", "exit")),
+                MenuOption("l", "List addresses"),
+                MenuOption("a", "Add address"),
+                MenuOption("c", "Change address"),
+                MenuOption("e", "Enable/disable address"),
+                MenuOption("d", "Delete address"),
+                MenuOption("i", "Address info"),
+                MenuOption("x", "Quit", aliases=("q",)),
             ),
             default="l",
-            help=_help(),
+            title=f"Addresses: {domain_name}",
         )
 
         if choice.key == "x":

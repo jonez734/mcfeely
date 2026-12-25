@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from string import ascii_lowercase
 from typing import Any, Iterable
 
@@ -17,7 +18,11 @@ _LISTBOX_KEYS = tuple(
 
 
 def _help_text(
-    title: str, options: tuple[MenuOption, ...], detail: str | None
+    title: str,
+    options: tuple[MenuOption, ...],
+    detail: str | None,
+    *,
+    key_mode: bool = False,
 ) -> str:
     lines = [title]
     if detail:
@@ -27,7 +32,11 @@ def _help_text(
         aliases = ", ".join(str(alias) for alias in option.aliases)
         suffix = f" (aliases: {aliases})" if aliases else ""
         lines.append(f"  {option.letter}: {option.label}{suffix}")
-    lines.extend(("", "Help: type ? or help, or press F1."))
+    lines.extend(
+        ("", "Help: press F1.")
+        if key_mode
+        else ("", "Help: type ? or help, or press F1.")
+    )
     return "\n".join(lines)
 
 
@@ -104,6 +113,58 @@ def read_line_menu(
         reader=reader,
         mode="line",
     )
+
+
+def read_key_menu(
+    args: Any,
+    prompt: str,
+    options: Iterable[MenuOption],
+    *,
+    default: str = "",
+    help: Any = None,
+    title: str = "Menu help",
+):
+    """Read a one-key choice menu with display and F1 help from its options.
+
+    Only one-character aliases are accepted in key mode. Multi-word aliases
+    remain available to line-mode callers but cannot be entered as one key.
+    The returned key is lowercase so existing application dispatchers remain
+    case-independent even though ``inputchoice`` reads uppercase keys.
+    """
+    menu_options = tuple(
+        replace(
+            option,
+            aliases=tuple(alias for alias in option.aliases if len(str(alias)) == 1),
+        )
+        for option in options
+    )
+    if any(option.parser is not None or option.subcommands for option in menu_options):
+        raise ValueError("key mode only supports one-key options without parsers/subcommands")
+
+    detail = help() if callable(help) else help
+    help_text = _help_text(
+        title,
+        menu_options,
+        detail if isinstance(detail, str) else None,
+        key_mode=True,
+    )
+    for option in menu_options:
+        keys = "/".join(
+            [option.letter.upper(), *(str(alias).upper() for alias in option.aliases)]
+        )
+        echo(f"[{keys}] {option.label}")
+
+    choice = read_menu(
+        prompt,
+        menu_options,
+        state=args,
+        default=default,
+        help=help_text,
+        mode="key",
+    )
+    if not isinstance(choice.key, str):
+        return choice
+    return replace(choice, key=choice.key.lower())
 
 
 def read_listbox_items(
@@ -201,4 +262,4 @@ def read_listbox_items(
             _repaint_bottombar_if_tty()
 
 
-__all__ = ["read_line_menu", "read_listbox_items"]
+__all__ = ["read_key_menu", "read_line_menu", "read_listbox_items"]

@@ -6,7 +6,6 @@ read terminal input or print; the TUI and API adapt the same requests/results.
 
 from __future__ import annotations
 
-import logging
 import smtplib
 from contextlib import contextmanager
 from email.message import Message
@@ -15,7 +14,7 @@ from email.policy import default
 from typing import Any, Callable, Iterator, Optional
 import re
 
-from bbsengine6 import database
+from bbsengine6 import database, io
 from bbsengine6.seam.codes import ErrorCode
 from bbsengine6.seam.domain import Domain
 from bbsengine6.seam.events import Event
@@ -35,9 +34,6 @@ from .requests import (
 )
 from . import smtp_client
 from .services import postoffice_client
-
-logger = logging.getLogger(__name__)
-
 
 class PostofficeDomain:
     """One member-facing Postoffice domain shared by TUI/API front ends."""
@@ -141,7 +137,7 @@ class PostofficeDomain:
 
             valid = checkpassword(self.args, request.password, membermoniker=moniker)
         except Exception:
-            logger.exception("Postoffice seam login could not reach the member store")
+            io.echo("Postoffice seam login could not reach the member store", level="error")
             return refusal(ErrorCode.AUTH_UNAVAILABLE.value, "Authentication is unavailable")
         if not valid:
             return refusal(ErrorCode.INVALID_CREDENTIALS.value, "Invalid member name or password")
@@ -158,7 +154,7 @@ class PostofficeDomain:
         except PermissionError as exc:
             return refusal(ErrorCode.NOT_AUTHENTICATED.value, str(exc))
         except Exception:
-            logger.exception("Postoffice could not list Cyrus mailboxes")
+            io.echo("Postoffice could not list Cyrus mailboxes", level="error")
             return refusal(ErrorCode.SERVICE_ERROR.value, "Could not list Cyrus mailboxes")
 
     def _check_mail(self, request: CheckMailRequest) -> ActionResult:
@@ -200,7 +196,7 @@ class PostofficeDomain:
         except PermissionError as exc:
             return refusal(ErrorCode.NOT_AUTHENTICATED.value, str(exc))
         except Exception:
-            logger.exception("Postoffice check-mail request failed")
+            io.echo("Postoffice check-mail request failed", level="error")
             return refusal(ErrorCode.SERVICE_ERROR.value, "Could not check Cyrus mail")
 
     def _list_messages(self, request: ListMessagesRequest) -> ActionResult:
@@ -242,7 +238,7 @@ class PostofficeDomain:
         except PermissionError as exc:
             return refusal(ErrorCode.NOT_AUTHENTICATED.value, str(exc))
         except Exception:
-            logger.exception("Postoffice could not read mailbox %s", mailbox)
+            io.echo(f"Postoffice could not read mailbox {mailbox}", level="error")
             return refusal(ErrorCode.SERVICE_ERROR.value, "Could not read the mailbox")
 
     def _read_message(self, request: ReadMessageRequest) -> ActionResult:
@@ -278,7 +274,10 @@ class PostofficeDomain:
         except PermissionError as exc:
             return refusal(ErrorCode.NOT_AUTHENTICATED.value, str(exc))
         except Exception:
-            logger.exception("Postoffice could not fetch UID %s from %s", request.uid, mailbox)
+            io.echo(
+                f"Postoffice could not fetch UID {request.uid} from {mailbox}",
+                level="error",
+            )
             return refusal(ErrorCode.SERVICE_ERROR.value, "Could not fetch the message")
 
     def _delete_message(self, request: DeleteMessageRequest) -> ActionResult:
@@ -306,7 +305,7 @@ class PostofficeDomain:
         except PermissionError as exc:
             return refusal(ErrorCode.NOT_AUTHENTICATED.value, str(exc))
         except Exception:
-            logger.exception("Postoffice could not delete UID %s from %s", uid, mailbox)
+            io.echo(f"Postoffice could not delete UID {uid} from {mailbox}", level="error")
             return refusal(ErrorCode.SERVICE_ERROR.value, "Could not delete the message")
 
     def _member_email(self, moniker: str) -> Optional[str]:
@@ -375,10 +374,10 @@ class PostofficeDomain:
         except smtp_client.SMTPConfigurationError as exc:
             return refusal(ErrorCode.SERVICE_ERROR.value, str(exc))
         except (ValueError, smtplib.SMTPException, OSError) as exc:
-            logger.warning("Postoffice reply failed for %s UID %s: %s", mailbox, uid, exc)
+            io.echo(f"Postoffice reply failed for {mailbox} UID {uid}: {exc}", level="warning")
             return refusal(ErrorCode.SERVICE_ERROR.value, "Could not send the reply")
         except Exception:
-            logger.exception("Postoffice reply failed for %s UID %s", mailbox, uid)
+            io.echo(f"Postoffice reply failed for {mailbox} UID {uid}", level="error")
             return refusal(ErrorCode.SERVICE_ERROR.value, "Could not send the reply")
 
     def _claim_message(self, request: ClaimMessageRequest) -> ActionResult:
@@ -434,7 +433,7 @@ class PostofficeDomain:
         except PermissionError as exc:
             return refusal(ErrorCode.NOT_AUTHENTICATED.value, str(exc))
         except Exception:
-            logger.exception("Postoffice claim operation failed for %s UID %s", mailbox, uid)
+            io.echo(f"Postoffice claim operation failed for {mailbox} UID {uid}", level="error")
             return refusal(ErrorCode.SERVICE_ERROR.value, "Could not update the message claim")
 
 

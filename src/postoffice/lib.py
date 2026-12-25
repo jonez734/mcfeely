@@ -48,16 +48,18 @@ def setmailboxpassword(
     return True
 
 
-def checkmodule(args, modulename, **kw):
-    return module.check(args, f"{PACKAGENAME}.{modulename}", **kw)
+def checkmodule(args, modulename, *, package=PACKAGENAME, **kw):
+    """Check a module by short name in ``package`` (Postoffice by default)."""
+    return module.check(args, f"{package}.{modulename}", **kw)
 
 
-def runmodule(args, modulename, **kw):
-    x = f"{PACKAGENAME}.{modulename}"
+def runmodule(args, modulename, *, package=PACKAGENAME, **kw):
+    """Run a module by short name, optionally dispatching into another package."""
+    x = f"{package}.{modulename}"
     if args.debug is True:
         io.echo(f"postoffice.lib.runmodule.100: {x=}", level="debug")
 
-    if checkmodule(args, modulename) is False:
+    if checkmodule(args, modulename, package=package, **kw) is False:
         io.echo(
             f"postoffice.lib.runmodule.120: module {x} not available", level="error"
         )

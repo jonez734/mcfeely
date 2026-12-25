@@ -254,12 +254,30 @@ def test_install_requires_engine_member_approval_helper():
     assert "engine.member_is_approved(text)" in cursor.execute.call_args.args[0]
 
 
+def test_install_requires_engine_member_sysop_helper():
+    cursor = MagicMock()
+    cursor.fetchone.return_value = {
+        "has_member_table": True,
+        "has_accountexpires": True,
+        "has_member_approval_helper": True,
+        "has_member_sysop_helper": False,
+    }
+    cursor_context = MagicMock()
+    cursor_context.__enter__.return_value = cursor
+
+    with patch("postoffice.install.database.cursor", return_value=cursor_context):
+        assert postoffice_install._check_engine_account_expiry_column(object()) is False
+
+    assert "engine.member_is_sysop(text)" in cursor.execute.call_args.args[0]
+
+
 def test_install_requires_approval_function_owner_view_access():
     cursor = MagicMock()
     cursor.fetchone.return_value = {
         "has_member_table": True,
         "has_accountexpires": True,
         "has_member_approval_helper": True,
+        "has_member_sysop_helper": True,
         "zoid6_can_read_member_moniker": False,
     }
     cursor_context = MagicMock()

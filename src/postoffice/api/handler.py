@@ -2,7 +2,6 @@
 # WebSocket message handler - routes messages to postoffice services
 
 import asyncio
-import logging
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any, Dict, Optional
@@ -24,9 +23,6 @@ from postoffice.services import MailboxPoller, get_service
 
 
 from bbsengine6.session import SessionManager
-
-
-logger = logging.getLogger(__name__)
 
 
 class BaseService:
@@ -101,7 +97,7 @@ class AuthService(BaseService):
         bank_service = bank.BankService(self.args)
         balance = bank_service.get_balance(moniker)
 
-        # Direct messages reach this client through bed's NOTIFY path; no
+        # Direct messages reach this client through Bed's message-push path; no
         # per-member channel subscription (see casino/api/handler.py).
 
         pending_messages = []
@@ -530,7 +526,7 @@ class BankServiceHandler(BaseService):
                 member_moniker=session.get("moniker", ""),
             )
         except Exception:
-            logger.exception("Bank deposit failed")
+            io.echo("Bank deposit failed", level="error")
             return {"type": "error", "code": "add_failed", "message": "Deposit failed"}
 
         if result.get("success"):
@@ -581,7 +577,7 @@ class BankServiceHandler(BaseService):
                 member_moniker=session.get("moniker", ""),
             )
         except Exception:
-            logger.exception("Bank withdrawal failed")
+            io.echo("Bank withdrawal failed", level="error")
             return {"type": "error", "code": "remove_failed", "message": "Withdrawal failed"}
 
         if result.get("success"):
@@ -614,7 +610,7 @@ class BankServiceHandler(BaseService):
         try:
             history = self.bank_service.get_history(moniker, limit)
         except Exception:
-            logger.exception("Bank history lookup failed")
+            io.echo("Bank history lookup failed", level="error")
             return {"type": "error", "code": "history_failed", "message": "History lookup failed"}
 
         return {

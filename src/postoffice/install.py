@@ -116,6 +116,8 @@ def _check_engine_account_expiry_column(conn: Any) -> bool:
             SELECT to_regclass('engine.__member') IS NOT NULL AS has_member_table,
                    to_regprocedure('engine.member_is_approved(text)') IS NOT NULL
                        AS has_member_approval_helper,
+                   to_regprocedure('engine.member_is_sysop(text)') IS NOT NULL
+                       AS has_member_sysop_helper,
                    CASE WHEN EXISTS (
                        SELECT 1
                          FROM information_schema.columns
@@ -155,6 +157,13 @@ def _check_engine_account_expiry_column(conn: Any) -> bool:
         io.echo(
             "Postoffice Cyrus auth requires engine.member_is_approved(text); "
             "deploy the updated bbsengine6 package and run bbsengine6 startup first",
+            level="error",
+        )
+        return False
+    if row.get("has_member_sysop_helper") is not True:
+        io.echo(
+            "Postoffice member authorization requires engine.member_is_sysop(text); "
+            "deploy the updated bbsengine6 package and run bbsengine6 --install",
             level="error",
         )
         return False

@@ -58,4 +58,6 @@ def authenticate(args: Any) -> str | None:
     if status != "ok" or not token or not moniker:
         io.echo(f"postoffice: sign-in refused ({status})", level="error")
         return None
+    args._bed_token = str(token)
+    args._session_moniker = str(moniker)
     return str(moniker)
