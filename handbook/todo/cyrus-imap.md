@@ -15,7 +15,7 @@ Cyrus configuration is changed as part of implementation.
 - [x] Implement consistent mailbox listing and safe read-only UID-based message browsing.
 - [x] Implement Cyrus ANNOTATE claims with tested keyword fallback and ACL-aware errors.
 - [x] Integrate the client with the Postoffice TUI and remove unsafe/inconsistent claim/read paths.
-- [x] Make polling and BBS notifications lifecycle-safe, UID-based, and retryable.
+- [x] Make polling and BBS message delivery lifecycle-safe, UID-based, and retryable.
 - [x] Add unit coverage for IMAP, domain, TUI, polling, and claims.
 - [x] Run the authenticated, read-only integration test as `jam` — 3 passed against the then-visible `Shared Folders/shared/trouble` path. No Cyrus admin credential is needed.
 - [x] Verify the built wheel includes Postoffice subpackages and declared dependencies.

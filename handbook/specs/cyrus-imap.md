@@ -24,8 +24,8 @@ message composition, reply-all, and forwarding are not implemented.
   `accept_self_signed` option and `--accept-self-signed` switch disable verification
   and are for isolated development only.
 - The background poller, when enabled, has a separate configured account. Its
-  recipients must be explicit; absent recipients do not imply an `@everyone`
-  broadcast.
+  recipients must be explicit; an empty or absent recipient list disables
+  polling for that mailbox and never implies an `@everyone` broadcast.
 
 Example client settings in package-data `postoffice/postoffice.json` (source:
 `src/postoffice/postoffice.json`) or Bed's deployment config:
@@ -53,6 +53,15 @@ Example client settings in package-data `postoffice/postoffice.json` (source:
 The interactive client uses `imap_host`, `imap_port`, TLS settings, and the current
 member's credentials. The separate `mailboxes` entries configure background checks;
 they do not become interactive user credentials.
+
+## Background BBS message delivery
+
+For each configured poller mailbox with recipients, Postoffice sends one BBS
+message per fetched email using the `postoffice.email` message type through
+`bbsengine6.message.send(message_type=..., ...)`. The recipient list is explicit;
+Postoffice does not infer a broadcast audience. An empty recipient list skips
+that mailbox. Fetched UIDs are marked `\\Seen` only after every corresponding BBS
+message has been queued; if any send fails, the UIDs remain unseen for retry.
 
 ## Cyrus admin identity
 

@@ -6,8 +6,8 @@
 - [ ] Add GPG key configuration to Postoffice service:
   - [ ] Load member's GPG public key from `bbsengine6.member`.
   - [ ] Support encryption of fetched emails using recipient's GPG key.
-- [ ] Add GPG signing for outgoing notifications:
-  - [ ] Sign notification messages with member's GPG key.
+- [ ] Add GPG signing for outbound mail/message content:
+  - [ ] Sign outgoing messages with the member's GPG key.
   - [ ] Recipients can verify sender authenticity via GPG signature.
 - [ ] Handle encrypted email processing:
   - [ ] Detect PGP encrypted emails during IMAP fetch.

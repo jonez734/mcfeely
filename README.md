@@ -3,7 +3,7 @@
 This repository is named `mistermcfeely`; its Python package, executable,
 and documentation use the name **Postoffice**. Postoffice is an IMAP client
 for member-authenticated access to Cyrus shared mailboxes, with BBS Engine
-integration for claim events and notifications.
+integration for claim events and BBS message delivery.
 
 **⚠️ IMPORTANT:** All database functions in this project use the bbsengine6 **kwargs pattern for connection management. See [CONN_POOL_PATTERN.md](./CONN_POOL_PATTERN.md) for details.
 
@@ -14,10 +14,10 @@ integration for claim events and notifications.
 **Key Features:**
 - **Cyrus IMAP integration** - List, read, reply, delete, and claim messages in user and shared mailboxes
 - **BBS Engine member system** - Users are looked up from `engine.__member`
-- **SYSOP flag detection** - Auto-detect sysop users via `engine.map_member_flag`
+- **SYSOP flag detection** - Auto-detect sysop users via `engine.member_is_sysop(text)`
 - **Message claims** - Prefer shared Cyrus ANNOTATE values, with an IMAP keyword fallback when ANNOTATE is not advertised
 - **Shared mailboxes** - Multiple users can access team mailboxes
-- **Message routing** - events fire via `bbsengine6.message.send` for consumption by other systems
+- **Message routing** - configured mailbox events are delivered as BBS messages through `bbsengine6.message.send`
 
 ## Database Schema
 
@@ -33,13 +33,11 @@ integration for claim events and notifications.
 
 ### Member Integration
 
-Users are stored in `engine.__member` and their sysop status is checked via `engine.map_member_flag`:
+Users are stored in `engine.__member`; Postoffice checks sysop status through the narrow BBS Engine helper:
 
 ```sql
--- Check if user has SYSOP flag
-SELECT value FROM engine.map_member_flag 
-WHERE moniker = 'jam' AND name = 'SYSOP';
--- Returns True if jam is a sysop
+-- Check if a member has the SYSOP flag without reading the flag table directly
+SELECT engine.member_is_sysop('jam');
 ```
 
 ## Usage
@@ -53,8 +51,11 @@ python -m postoffice
 # Specify user manually
 python -m postoffice --loginid jam
 
-# Access account management (requires SYSOP flag or --issuperuser)
-python -m postoffice accounts --issuperuser
+# Start the SYSOP-only Office menu (requires the BBS SYSOP flag)
+python -m postoffice office
+
+# Open the Trouble inbox (the bbsengine6.message inbox)
+python -m postoffice messages
 
 # Check IMAP connectivity
 python -m postoffice imap-check --verbose
@@ -71,14 +72,17 @@ connect as a PostgreSQL superuser. Existing databases must first have the BBS
 Engine `engine.__member.accountexpires` migration
 (`sql/008_add_member_accountexpires.sql`); install stops before role creation
 and Postoffice DDL if that prerequisite is missing. It also requires the
-engine-level `engine.member_is_approved(text)` helper from bbsengine6 startup.
-Cyrus approval checks use that reusable SECURITY DEFINER function rather than
+engine-level `engine.member_is_approved(text)` and `engine.member_is_sysop(text)`
+helpers from bbsengine6 setup (`member_is_approved` from startup and
+`member_is_sysop` from `bbsengine6 --install`). Cyrus approval checks use the reusable
+SECURITY DEFINER `member_is_approved` function rather than
 the legacy `engine.__member.approved` column. The helper uses the
 canonical `APPROVED` flag; expiry is read directly from `engine.__member`, so
 the Cyrus query does not require the member view to expose `accountexpires`.
-The engine helper owner needs only `SELECT (moniker)` on the view. It
-does not install system
-configuration files; that separate operation is `postoffice install-postoffice`.
+The engine helper owner needs only `SELECT (moniker)` on the view. `--install`
+does not install system configuration files; that separate operation is
+`postoffice install-postoffice`. Runtime Office access is separately gated by
+`engine.member_is_sysop(text)`.
 
 Connections verify the Cyrus certificate and hostname by default. For a
 private CA, configure `cafile` or `capath`; the checker also supports:
@@ -148,12 +152,13 @@ The system automatically detects the current user by:
 
 ### SYSOP Detection
 
-When accessing account management:
+When using the interactive menu:
 
-1. If `--issuperuser` is passed, skip prompt
-2. Otherwise, check `engine.map_member_flag` for SYSOP flag
-3. If user has SYSOP flag, prompt: "Administer postoffice? [Y/N]: "
-4. If user declines, exit gracefully
+1. Postoffice checks `engine.member_is_sysop(moniker)` for the authenticated BBS member.
+2. The main menu always offers Trouble, IMAP Mail, and Exit.
+3. Only a SYSOP sees Office; there is no separate administer-mode prompt.
+4. Office contains Postoffice account, address, password, configuration, key,
+   database-install, startup-check, and IMAP-check operations.
 
 ## Configuration
 
@@ -170,10 +175,15 @@ export POSTOFFICE_OBFUSCATE_SECRET="your-shared-secret-key-here"
 
 ### Database Configuration
 
-Default database is `zoid6test` (testing mode). Override with:
+The packaged default database is `zoid6`. Override it with
+`POSTOFFICE_DATABASE`, `BBSENGINE6_DBNAME`, or `--databasename`. The database
+user defaults to the OS login invoking Postoffice; Bed's daemon role is not
+inherited. Override the user with `POSTOFFICE_DATABASEUSER`, an explicit
+`database.user` in Postoffice config, or `--databaseuser`.
 
 ```bash
 python -m postoffice --databasename postoffice --databasehost localhost
+python -m postoffice --databaseuser jam
 ```
 
 ### SMTP Replies
@@ -225,17 +235,15 @@ switching storage backends.
 ```
 User runs postoffice
     ↓
-Detect user (--loginid or getcurrentmoniker)
+Authenticate the BBS member through Bed
     ↓
-Check SYSOP flag in engine.map_member_flag
+Main menu: Trouble | IMAP Mail | [SYSOP: Office] | Exit
     ↓
-If SYSOP, prompt for admin access
+Trouble delegates to bbsengine6.message.inbox
     ↓
-CyrusAdmin TUI or MessageInterface TUI
+IMAP Mail uses the member's Cyrus credentials; Office is SYSOP-only
     ↓
-Manage mailboxes via IMAP
-    ↓
-Store metadata in PostgreSQL
+Postoffice event routing sends configured BBS messages via bbsengine6.message
 ```
 
 ### Modules
@@ -298,8 +306,8 @@ For current Cyrus client behavior, see [`handbook/specs/cyrus-imap.md`](./handbo
 
 - CLI with menu and account management modes
 - User detection from OS login via `getcurrentmoniker()`
-- SYSOP flag detection from `engine.map_member_flag`
-- Interactive prompt for admin access
+- SYSOP flag detection from `engine.member_is_sysop(text)`
+- Key-driven main menu with SYSOP-only Office submenu
 - Account creation (engine.__member + postoffice.__address)
 - Shared mailbox management
 - Message claim tracking in `public.__message`

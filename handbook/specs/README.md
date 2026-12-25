@@ -10,7 +10,6 @@ directory. New files use lowercase kebab-case names.
 - [Frontend/domain seam](frontend-seam.md)
 - [Cyrus administrator guide](cyrus-admin-readme.md)
 - [IMAP checker guide](imap-checker-readme.md)
-- [Postoffice quick reference](quick-reference.md)
 - [TUI quick guide](tui-quick-guide.md)
 - [Startup CLI check](main-startup-check.md)
 - [Connection-pool pattern](conn-pool-pattern.md)
@@ -18,7 +17,8 @@ directory. New files use lowercase kebab-case names.
 ## Historical design and implementation notes
 
 - [Historical Cyrus reference](cyrus-imap-history.md)
-- [Design](design.md), [notifications](notify.md), and [Postfix](postfix.md)
+- [Historical quick reference](quick-reference.md) and [older quick reference](quick-reference-history.md)
+- [Design](design.md), [legacy event-routing proposal](notify.md), and [Postfix](postfix.md)
 - [Project analysis](project-analysis.md), [database-auth plan](plan-imap-database-auth.md), and [architecture migration](architecture-migration.md)
 - [Custom-shell integration](custom-shell-integration.md), [startup CLI](startup-cli-guide.md), [hybrid integration](hybrid-integration-summary.md), and [IMAP daemon integration](imap-daemon-integration.md)
 - [Implementation summary](implementation-summary.md), [final architecture summary](final-architecture-summary.md), [implementation completion](implementation-complete.md), [verification](verification-complete.md), and [integration completion](integration-complete.md)

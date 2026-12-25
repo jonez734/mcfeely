@@ -1,19 +1,25 @@
-# Postoffice Notification System Plan
+# Legacy Postoffice Event-Messaging Proposal
 
-> **Historical design proposal.** Current Postoffice notifications use
-> `bbsengine6.message`; background checks are performed by the in-process
-> mailbox poller with explicit recipients. The old schema and event examples
-> below are not a current deployment recipe and do not imply an `@everyone`
-> default or Cyrus `notifyd` integration.
+> **Historical and superseded proposal.** This file records a former design; it
+> is not a description of current Postoffice behavior. Postoffice currently
+> sends BBS messages through `bbsengine6.message.send(message_type=...)`, and
+> the background poller requires an explicit recipient list. The old
+> `notification_type` API, schema, and examples below are archival only; they
+> are not deployment instructions and do not imply an `@everyone` default or
+> Cyrus `notifyd` integration.
 
 ## Overview
 
-Reference design for Postoffice notifications from IMAP and related systems to bbsengine6 users, using the bbsengine6.message transport.
+Archived reference design for sending IMAP and related system events to BBS members.
 
-## Current State
+## Historical assumptions (superseded)
 
-The current `bbsengine6.message` transport provides:
-- `message.send()` - sends notifications with auto-registration of types
+The proposal assumed a `notification_type`-oriented API and type registration.
+That API is not the current BBS Engine contract; current callers use
+`message_type` and send BBS messages.
+
+At the time, the proposal assumed the transport provided:
+- A send operation with auto-registration of types
 - Urgency levels: `ROUTINE`, `IMPORTANT`, `URGENT`, `CRITICAL`
 - Rate limiting per sender/type
 - Blocking (recipient can block sender)

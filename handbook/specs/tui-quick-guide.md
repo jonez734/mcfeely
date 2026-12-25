@@ -1,15 +1,9 @@
 # Postoffice TUI Quick Reference Guide
 
-> **Historical guide:** Earlier TUI implementation and checklist notes were
-> removed after completion; this surviving quick guide is retained for
-> reference and may not describe every current interaction.
->
-> The post-`13bfa32` / `c509737` TUI adds the `(q)uit`
-> postoffice keybinding to the message interface and aligns
-> the non-sysop menu options with the help text. See
-> `src/postoffice/tui/message_interface.py` for the live
-> keybinding list; this quick reference is partially stale
-> on the menu options listed below.
+> **Scope:** The main-menu and Office sections below describe the current
+> Postoffice menu. The remaining IMAP message-interface notes are retained as
+> historical reference; consult [`cyrus-imap.md`](cyrus-imap.md) for current
+> mailbox operations.
 
 ## Quick Start
 
@@ -23,16 +17,25 @@ This launches the interactive TUI with the main menu.
 ## Main Menu
 
 ```
-=== postoffice ===
-User: [username]
-
-Choose action: [nlx]
+=== Postoffice ===
+T Trouble   I IMAP Mail   X Exit
+SYSOPs also see: O Office
 ```
 
-Press one of:
-- **n** - New message (not yet implemented)
-- **l** - List messages (default, shows INBOX)
-- **x** - Exit application
+Press **T** to open the existing `bbsengine6.message.inbox` through Postoffice's
+module dispatcher, **I** to open the member-authenticated IMAP interface, or
+**X/Q** to exit. The main menu is key-driven; its help is generated from the
+available options. Non-SYSOPs do not see Office.
+
+### SYSOP Office menu
+
+Office is available only when the authenticated BBS member has the SYSOP flag.
+It groups Cyrus accounts/shared mailboxes, domains and addresses, project
+addresses, mailbox passwords, SASL password administration, Postoffice
+configuration installation, encryption-key/password setup, database schema
+installation, startup checks, and IMAP connectivity checks. Each operation
+retains its own privilege requirements. Replacing an existing system password
+key requires typing `ROTATE` to confirm.
 
 ## Message List Interface
 

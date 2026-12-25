@@ -355,9 +355,8 @@ start_service({
             "mailbox": "INBOX",     # default
             "use_ssl": True,        # default
             "port": 993,            # default for use_ssl=True
-            # Optional: explicit BBS recipients. Missing means notifications off.
-            # Set to [] to disable notifications for this mailbox while
-            # still polling (e.g. for analytics).
+            # Optional: explicit BBS message recipients. Missing means delivery off.
+            # An empty/missing list skips this mailbox in the current poller.
             "recipients": ["@support", "alice", "bob"],
         },
         # A mailbox with no "recipients" key does not broadcast to everyone.
@@ -370,13 +369,13 @@ start_service({
 })
 ```
 
-For each fetched envelope, the poller sends one `postoffice.email`
-notification (via `bbsengine6.message.send`) with a body that uses the
-standard BBS color markup — labels in `{var:labelcolor}` (lightgray),
+For each fetched envelope, the poller sends one `postoffice.email` BBS message
+(via `bbsengine6.message.send(message_type="postoffice.email", ...)`) with a
+body that uses the standard BBS color markup — labels in `{var:labelcolor}` (lightgray),
 the From/Subject/To values in `{var:valuecolor}` (green), and the
-From-address in `{var:recipientcolor}` (cyan). After a successful
-notification the envelope is marked `\Seen` so the next poll does not
-re-notify the same message.
+From-address in `{var:recipientcolor}` (cyan). An envelope UID is marked
+`\Seen` only after every fetched envelope has been successfully queued; if any
+send fails, the fetched UIDs remain unseen for retry.
 
 ---
 
